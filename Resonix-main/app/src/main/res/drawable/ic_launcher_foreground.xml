@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Resonix logo (the mark only), as the foreground layer of the adaptive icon. The picture is
+     drawable-nodpi/ic_launcher_logo.png: 432 x 432 px = 108 dp at xxxhdpi, the mark kept inside the
+     central 66 dp circle that every launcher shape leaves visible, transparent around it. The black
+     behind it is ic_launcher_background. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ic_launcher_logo"
+    android:gravity="fill" />
