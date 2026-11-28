@@ -1,18 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- White circle, diameter 54dp, centered — sits inside the 66dp
-         adaptive-icon safe zone. -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M27,54 A27,27 0 1 1 81,54 A27,27 0 1 1 27,54 Z" />
-    <!-- Play triangle cut into the circle. Replace this whole file with
-         your real logo's vector path once it's ready; the background
-         layer and the mipmap-anydpi-v26 XMLs can stay as they are. -->
-    <path
-        android:fillColor="#1B1B2F"
-        android:pathData="M45,37 L45,71 L75,54 Z" />
-</vector>
+<!-- The Resonix logo (the mark only), as the foreground layer of the adaptive icon. The picture is
+     drawable-nodpi/ic_launcher_logo.png: 432 x 432 px = 108 dp at xxxhdpi, the mark kept inside the
+     central 66 dp circle that every launcher shape leaves visible, transparent around it. The black
+     behind it is ic_launcher_background. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ic_launcher_logo"
+    android:gravity="fill" />

@@ -31,14 +31,14 @@ internal object EngineSettings {
         engine.setEq(enabled, s.eqAutoHeadroom, bands)
     }
 
-    fun apply(engine: NativeAudioEngine, s: SettingsState) {
+    fun apply(engine: NativeAudioEngine, s: SettingsState, usbDirect: Boolean = s.usbDirect) {
         applyEq(engine, s)
         engine.setOutputConfig(
             api = s.outputEngine.ordinal,        // Auto / AAudio / OpenSL ES
             exclusive = s.exclusiveMode,
             bitPerfect = s.bitPerfect,
         )
-        engine.setUsbDirect(s.usbDirect)                 // songs go to the attached USB DAC directly
+        engine.setUsbDirect(usbDirect)                   // songs go to the attached USB DAC directly (unless another output is picked)
         engine.setUsbHardwareVolume(s.usbHardwareVolume) // ...with the DAC's own volume control, if it has one
         engine.setReplayGainMode(s.replayGain.ordinal)  // Off / Track / Album
         engine.setLimiterEnabled(s.peakLimiter)

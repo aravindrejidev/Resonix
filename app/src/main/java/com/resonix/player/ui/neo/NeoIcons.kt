@@ -8,6 +8,11 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.NightsStay
@@ -97,6 +102,11 @@ object NeoIcons {
     val Storage: ImageVector get() = Icons.Rounded.Storage
     val Phone: ImageVector get() = Icons.Rounded.PhoneAndroid
     val Headphones: ImageVector get() = Icons.Rounded.Headset
+    val Speaker: ImageVector get() = Icons.Rounded.Speaker
+    val Usb: ImageVector get() = Icons.Rounded.Usb
+    val Bluetooth: ImageVector get() = Icons.Rounded.Bluetooth
+    val Tv: ImageVector get() = Icons.Rounded.Tv
+    val Timeline: ImageVector get() = Icons.Rounded.Timeline
     val HiRes: ImageVector get() = Icons.Rounded.HighQuality
     val Volume: ImageVector get() = Icons.Rounded.VolumeUp
     val Surround: ImageVector get() = Icons.Rounded.SurroundSound

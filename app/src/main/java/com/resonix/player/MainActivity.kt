@@ -59,6 +59,8 @@ import com.resonix.player.playback.PlaybackStateBus
 import com.resonix.player.data.Track
 import com.resonix.player.ui.PlayerViewModel
 import com.resonix.player.ui.SettingsState
+import com.resonix.player.ui.SignalPath
+import com.resonix.player.ui.buildOutputUi
 import com.resonix.player.ui.components.FloatingNavBar
 import com.resonix.player.ui.components.MiniPlayer
 import com.resonix.player.ui.components.NavTab
@@ -132,12 +134,19 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
     val nowPlaying by viewModel.uiState.collectAsState()
     val sleepTimer by viewModel.sleepTimer.collectAsState()
     val outputRoute by viewModel.outputRoute.collectAsState()
+    val outputDevices by viewModel.outputDevices.collectAsState()
+    val preferredOutput by viewModel.preferredOutput.collectAsState()
     val usbDirectStatus by viewModel.usbDirect.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val queue by viewModel.queue.collectAsState()
     val openPlaylistTracks by remember(openPlaylistId) {
         viewModel.playlistTracks(openPlaylistId ?: -1L)
     }.collectAsState(initial = emptyList<PlaylistTrack>())
+
+    // The Output button on Now Playing: where the sound goes now, and everything it can be sent to.
+    val outputUi = remember(outputDevices, outputRoute, preferredOutput, usbDirectStatus, settings.usbDirect) {
+        buildOutputUi(outputDevices, outputRoute, preferredOutput, settings.usbDirect, usbDirectStatus)
+    }
 
     // ── folder picker + permission plumbing ──
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -432,6 +441,9 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
                 onQueueClear = { viewModel.clearUpcoming() },
                 onQueueMove = { from, to -> viewModel.moveQueueItem(from, to) },
                 onTrackMenu = { menuTrack = it },
+                output = outputUi,
+                onSelectOutput = { choice -> viewModel.selectOutput(choice.key) },
+                pipeline = { SignalPath.build(nowPlaying, settings, outputRoute, usbDirectStatus) },
             )
         }
 

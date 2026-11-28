@@ -214,3 +214,27 @@ Resonix can now play to a USB DAC **without Android's audio stack**: no AudioFli
 ## Not done
 * **DSD (DoP)**. It needs a bit-exact path (no volume, no resampling) and a real DAC to tell whether the DAC recognises the marker bytes; it is better built once Direct USB has been seen working on a real DAC.
 
+---
+
+# Round 10 – new logo, a re-ordered Now Playing, sliding titles, an Output button and the Audio pipeline
+
+## Changed
+* **The logo** is the new mark (the "R" with the play triangle between waveform bars, in its ring). App icon: `drawable-nodpi/ic_launcher_logo.png` (432 × 432 px, the mark inside the central 66 dp circle, transparent around it) shown by `ic_launcher_foreground.xml`; the background layer is plain black, the black behind the logo. README header: `docs/logo.png` (the old `docs/logo.svg` is replaced). `docs/banner.svg` has the new mark in place of the old icon on its plate (everything else in the banner is as it was).
+* **Now Playing, full-frame look, reordered** so each thing is said once and in one place: cover → what the file is (format · bit depth · rate · bitrate · channels, now *above* the title) → title → artist → seek bar → times with the quality label between → previous / play / next → volume (when shown) → **Sound tools · Output · Queue**, with where the sound goes written under them. The separate output line is gone (its details moved into the Output panel), and the layout is switched to the framed look below 600 dp of height instead of 560, because the foot is taller.
+* **Title and artist never wrap.** `MarqueeText` keeps them on one line; one that does not fit rests 2 s, slides left at a steady 34 dp/s until its own copy is exactly where it started (56 dp gap, so the loop point cannot be seen), rests 2 s and goes on. The ends fade out while it moves. A song with a short name does not move at all. Used in both looks.
+
+## Added
+* **Output button** on both looks (bare icon in the middle of the foot in the full-frame look, a pill under the transport in the framed look). It opens a panel with the outputs that are connected (phone speaker, AUX, USB DAC, Bluetooth, HDMI — not the earpiece or call links), the one in use ticked. Tapping one hands its device id to the engine (`AudioRouteMonitor.select` → `PlaybackService.selectOutput`), the song is re-planned and reopened on it from the same position. Details:
+  * A pick holds until an output is added or removed; then it is let go and Android decides again (plugging in headphones should move the sound to them).
+  * `AudioRouteMonitor` now publishes `devices` (the list, in a steady order) and `preferredId`; `route` follows the pick, so everything planned from the route (rates, bit-perfect, volume) follows it too.
+  * With **Direct USB** on and a DAC ready, Android no longer lists the DAC, so it gets a first row of its own; picking any other output sets the engine's Direct USB flag off (`EngineSettings.apply(…, usbDirect)`) and plans through Android; picking the DAC row hands the choice back.
+* **Audio pipeline** button under the list, opening a card (scrolls inside) with the stages of the signal path for the song that is playing, built by `SignalPath.build` from the settings, the track and the engine's own output line (`StreamFacts` takes that line apart; a wording change can blank a row but not break the card).
+
+## Checked
+* `SignalPath`, `StreamFacts` and `buildOutputUi` (plain Kotlin) were compiled with kotlinc against stand-ins for the Android / Compose types and run on sample cases: the output line of a shared AAudio stream with Android resampling, of an exclusive bit-perfect stream, of an OpenSL stream and of a Direct USB stream, an empty line, and the Output panel with and without Direct USB, with and without another output picked.
+* The Compose and Android parts (the panel, the card, the marquee, the Now Playing layouts, `AudioRouteMonitor`, `PlaybackService`) pass a syntax check only and are **not compiled**.
+
+## Known limits
+* If Android refuses to route to the picked device the engine falls back to Android's own choice (as it does for any device id it cannot open) and the list still shows the pick ticked; the engine does not report which device it really got.
+* The Output pick is not saved: after the app is closed, Android decides again.
+

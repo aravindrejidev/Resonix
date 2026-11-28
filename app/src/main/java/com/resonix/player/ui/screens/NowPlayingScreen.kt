@@ -80,12 +80,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.resonix.player.audio.isLosslessFormat
 import com.resonix.player.data.Track
 import com.resonix.player.playback.QueueSnapshot
 import com.resonix.player.ui.ArtPalette
 import com.resonix.player.ui.NowPlayingUiState
+import com.resonix.player.ui.OutputChoice
+import com.resonix.player.ui.OutputUiState
+import com.resonix.player.ui.PipelineStage
+import com.resonix.player.ui.components.MarqueeText
+import com.resonix.player.ui.components.OutputSheet
+import com.resonix.player.ui.components.PipelineCard
 import com.resonix.player.ui.components.PlayerMenu
 import com.resonix.player.ui.neo.NeoAccentIconButton
 import com.resonix.player.ui.neo.NeoAlbumArt
@@ -97,8 +104,11 @@ import com.resonix.player.ui.neo.NeoSlider
 import com.resonix.player.ui.neo.formatDuration
 import com.resonix.player.ui.neo.isHiRes
 import com.resonix.player.ui.neo.neoBackground
+import com.resonix.player.ui.neo.neoFlat
 import com.resonix.player.ui.neo.neoFloating
 import com.resonix.player.ui.neo.rememberHaptic
+import com.resonix.player.ui.outputIcon
+import com.resonix.player.ui.qualityCaption
 import com.resonix.player.ui.rememberAlbumArt
 import com.resonix.player.ui.theme.LocalNeoColors
 import com.resonix.player.ui.theme.NeoType
@@ -110,19 +120,20 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * The full-screen player. One structure, two looks:
+ * The full-screen player. One structure, two looks, top to bottom:
  *
  *   top bar (close · where from · more)
  *   artwork
- *   title / artist
+ *   what the file is (format · bit depth · rate) — title — artist   (long ones slide sideways)
  *   seek bar + times
  *   transport (previous · play/pause · next)
  *   [volume, with Direct volume control]
- *   output line
+ *   Output: the button for where the sound goes (and the Audio pipeline behind it)
  *
  * With [fullFrameArt] on, the cover fills the top of the screen edge to edge and fades into a
- * background tinted from the cover's own colours. Off, the cover sits on the app's raised plate.
- * Both are switched from Settings → Player and from the three-dot menu here.
+ * background tinted from the cover's own colours, and the foot of the screen is a row of three buttons:
+ * sound tools · output · queue. Off, the cover sits on the app's raised plate and the output is a pill
+ * under the transport. Both are switched from Settings → Player and from the three-dot menu here.
  */
 @Composable
 fun NowPlayingScreen(
@@ -150,6 +161,11 @@ fun NowPlayingScreen(
     onQueueMove: (from: Int, to: Int) -> Unit,
     /** Press and hold on a queued song: its actions (play next, playlists …). */
     onTrackMenu: (Track) -> Unit,
+    /** The Output button: where the sound goes now, and everything it can be sent to. */
+    output: OutputUiState,
+    onSelectOutput: (OutputChoice) -> Unit,
+    /** Builds the stages of the signal path; only called while the Audio pipeline card is open. */
+    pipeline: () -> List<PipelineStage>,
     modifier: Modifier = Modifier,
 ) {
     val neo = LocalNeoColors.current
@@ -182,6 +198,11 @@ fun NowPlayingScreen(
     BackHandler(enabled = menuOpen) { menuOpen = false }
     var queueOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = queueOpen) { queueOpen = false }
+    var outputOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = outputOpen) { outputOpen = false }
+    // Declared after the Output panel, so Back closes the pipeline card first and the panel second.
+    var pipelineOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = pipelineOpen) { pipelineOpen = false }
 
     // While the thumb is being dragged (and for a moment after release, until the player
     // reports the new position) show the dragged value instead of the polled one.
@@ -223,6 +244,10 @@ fun NowPlayingScreen(
         onPrevious = onPrevious,
         onClose = onClose,
         onMore = { menuOpen = true },
+        output = output,
+        onOpenOutput = { outputOpen = true },
+        onOpenQueue = { queueOpen = true },
+        onOpenTools = onOpenTools,
     )
 
     Box(
@@ -267,6 +292,22 @@ fun NowPlayingScreen(
                 onMove = onQueueMove,
             )
         }
+
+        OutputSheet(
+            visible = outputOpen,
+            output = output,
+            streamInfo = state.outputInfo,
+            onSelect = onSelectOutput,
+            onOpenPipeline = { pipelineOpen = true },
+            onDismiss = { outputOpen = false },
+        )
+
+        PipelineCard(
+            visible = pipelineOpen,
+            trackTitle = state.title,
+            stages = pipeline,
+            onDismiss = { pipelineOpen = false },
+        )
     }
 }
 
@@ -285,6 +326,10 @@ private class PlayerControls(
     val onPrevious: () -> Unit,
     val onClose: () -> Unit,
     val onMore: () -> Unit,
+    val output: OutputUiState,
+    val onOpenOutput: () -> Unit,
+    val onOpenQueue: () -> Unit,
+    val onOpenTools: () -> Unit,
 )
 
 // ──────────────────────────── full-frame look ────────────────────────────
@@ -295,12 +340,17 @@ private class PlayerControls(
  * dissolves into a background tinted from its own colours, and that background carries the rest
  * of the screen.
  *
- * Everything under the cover has a fixed place in one column, top to bottom:
+ * Everything under the cover has a fixed place in one column, top to bottom, and each thing is
+ * said once:
  *
- *     cover ── title · artist · format ── seek bar + times ── prev · play · next ── volume · output
+ *     cover
+ *     ── format · bit depth · rate ── title ── artist ──       (the file, then the song)
+ *     ── seek bar ── times with the quality label between ──   (where in the song)
+ *     ── previous · play / pause · next ──                     (what to play)
+ *     ── [volume] ── sound tools · OUTPUT · queue ── device    (where it goes)
  *
- * The title starts inside the end of the cover's fade, the output line is pinned to the bottom, and
- * the height left over is shared out as even gaps between the groups (each with a smallest and a
+ * The title starts inside the end of the cover's fade, the foot is pinned to the bottom, and the
+ * height left over is shared out as even gaps between the groups (each with a smallest and a
  * largest size). Only if a very tall screen still has height to spare does the rest go above the
  * title, as plain background under the cover. The groups are placed by hand ([Layout] below).
  *
@@ -417,13 +467,12 @@ private fun FullFrameLayout(c: PlayerControls) {
                 )
             }
 
-            // ── 2 · who is playing: title, artist, and what the file is ──
+            // ── 2 · what is playing: what the file is, then the title and the artist ──
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = SIDE_MARGIN),
             ) {
-                TitleBlock(state, primary, secondary)
                 val caption = qualityCaption(state)
                 if (caption.isNotBlank()) {
                     Text(
@@ -432,9 +481,10 @@ private fun FullFrameLayout(c: PlayerControls) {
                         style = NeoType.caption,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
+                TitleBlock(state, primary, secondary)
             }
 
             // ── 3 · where in the song: seek bar, then the times with the quality label between ──
@@ -488,13 +538,13 @@ private fun FullFrameLayout(c: PlayerControls) {
                 FlatTransportButton(NeoIcons.Next, "Next", c.onNext, boxSize = 72.dp, iconSize = 40.dp, tint = primary)
             }
 
-            // ── 5 · the foot of the screen: volume (if shown) and where the sound goes ──
+            // ── 5 · the foot of the screen: volume (if shown), then where the sound goes ──
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = SIDE_MARGIN)
-                    .padding(bottom = 14.dp),
+                    .padding(bottom = 8.dp),
             ) {
                 if (c.showVolume) {
                     Row(
@@ -516,7 +566,24 @@ private fun FullFrameLayout(c: PlayerControls) {
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                OutputLine(state.outputInfo, tertiary)
+                // Sound tools · Output (the one in the middle) · Queue.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FlatTransportButton(NeoIcons.Tools, "Sound tools", c.onOpenTools, boxSize = 56.dp, iconSize = 26.dp, tint = secondary)
+                    FlatTransportButton(
+                        icon = outputIcon(c.output.kind),
+                        description = "Output: ${c.output.label}",
+                        onClick = c.onOpenOutput,
+                        boxSize = 56.dp,
+                        iconSize = 28.dp,
+                        tint = primary,
+                    )
+                    FlatTransportButton(NeoIcons.Queue, "Queue", c.onOpenQueue, boxSize = 56.dp, iconSize = 26.dp, tint = secondary)
+                }
+                OutputCaption(c.output.label, tertiary, c.onOpenOutput)
             }
         },
     ) { measurables, constraints ->
@@ -573,7 +640,7 @@ private fun FullFrameLayout(c: PlayerControls) {
 private const val BLEED_MAX_ASPECT = 0.75f
 
 /** ...and at least this tall (dp), so there is room for the picture above the controls. */
-private const val BLEED_MIN_HEIGHT_DP = 560
+private const val BLEED_MIN_HEIGHT_DP = 600
 
 /** The cover is at most this tall for its width: square, so it is never zoomed in or cropped. */
 private const val COVER_MAX_RATIO = 1.0f
@@ -829,8 +896,10 @@ private fun FramedLayout(c: PlayerControls) {
             )
         }
 
-        Spacer(Modifier.height(10.dp))
-        OutputLine(state.outputInfo, neo.textTertiary)
+        Spacer(Modifier.height(14.dp))
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            OutputPill(c.output, onClick = c.onOpenOutput)
+        }
         Spacer(Modifier.height(14.dp))
     }
 }
@@ -902,23 +971,23 @@ private fun GlassButton(icon: ImageVector, description: String, onClick: () -> U
     }
 }
 
+/**
+ * Title and artist, one line each. A name that is too long for the width does not wrap to a second line:
+ * it slides sideways, resting for a moment at each end ([MarqueeText]).
+ */
 @Composable
 private fun TitleBlock(state: NowPlayingUiState, titleColor: Color, artistColor: Color) {
-    Text(
+    MarqueeText(
         text = state.title.trim().ifBlank { "Unknown title" },
-        color = titleColor,
         style = NeoType.title,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
+        color = titleColor,
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(2.dp))
-    Text(
+    MarqueeText(
         text = state.artist.trim().ifBlank { "Unknown artist" },
+        style = NeoType.body.copy(fontSize = 16.sp, lineHeight = 22.sp),
         color = artistColor,
-        style = NeoType.body,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -945,20 +1014,55 @@ private fun QualityBadge(state: NowPlayingUiState, color: Color, modifier: Modif
 
 private val LOSSLESS_DISPLAY_NAMES = setOf("PCM", "DSD", "WAV", "AIFF", "ALAC", "FLAC", "APE", "WAVPACK", "TTA")
 
-/** What the output stream really is (API · sharing · rate), centred at the foot of the screen. */
+/** Where the sound goes ("Phone speaker", a DAC's name …), centred under the Output button; tap to change it. */
 @Composable
-private fun OutputLine(text: String, color: Color) {
-    if (text.isBlank()) return
-    Row(
+private fun OutputCaption(label: String, color: Color, onClick: () -> Unit) {
+    if (label.isBlank()) return
+    val haptic = rememberHaptic()
+    Text(
+        text = label,
+        color = color,
+        style = NeoType.caption,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp),
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
+                haptic()
+                onClick()
+            }
+            .padding(top = 2.dp, bottom = 6.dp),
+    )
+}
+
+/** The Output button of the framed look: a flat pill with the kind of output and where the sound goes. */
+@Composable
+private fun OutputPill(output: OutputUiState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val neo = LocalNeoColors.current
+    val haptic = rememberHaptic()
+    Row(
+        modifier = modifier
+            .widthIn(max = 280.dp)
+            .height(40.dp)
+            .neoFlat(cornerRadius = 20.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
+                haptic()
+                onClick()
+            }
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(imageVector = NeoIcons.Headphones, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text = text, color = color, style = NeoType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(imageVector = outputIcon(output.kind), contentDescription = null, tint = neo.accent, modifier = Modifier.size(18.dp))
+        Text(
+            text = output.label.ifBlank { "Output" },
+            color = neo.textSecondary,
+            style = NeoType.caption,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
     }
 }
 
@@ -1077,22 +1181,6 @@ private fun FlatSeekBar(
 }
 
 // ──────────────────────────── helpers ────────────────────────────
-
-/** "FLAC · 24-bit · 48.0 kHz · 1780 kbps · Stereo" */
-private fun qualityCaption(state: NowPlayingUiState): String {
-    val parts = ArrayList<String>(5)
-    if (state.format.isNotBlank()) parts.add(state.format.uppercase(Locale.ROOT))
-    if (state.bitDepth > 0) parts.add("${state.bitDepth}-bit")
-    if (state.sampleRateHz > 0) parts.add(String.format(Locale.US, "%.1f kHz", state.sampleRateHz / 1000f))
-    if (state.bitrateKbps > 0) parts.add("${state.bitrateKbps} kbps")
-    when (state.channelCount) {
-        0 -> Unit
-        1 -> parts.add("Mono")
-        2 -> parts.add("Stereo")
-        else -> parts.add("${state.channelCount} ch")
-    }
-    return parts.joinToString(" · ")
-}
 
 /** Light or dark status / navigation bar icons, on whichever window hosts [view]. */
 private fun setLightSystemBars(view: View, light: Boolean) {

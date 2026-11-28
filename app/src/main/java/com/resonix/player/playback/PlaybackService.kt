@@ -105,6 +105,13 @@ class PlaybackService : Service() {
     private var parkPending = false
     private var dvcSequence = 0
 
+    /**
+     * The output the person picked on Now Playing (an AudioDeviceInfo id), as the current song was planned
+     * for it; 0 = Android (or Direct USB) decides. Direct USB steps aside while another output is picked.
+     */
+    @Volatile
+    private var pinnedDeviceId = 0
+
     /** What the current song was planned for; a change of these re-plans it on the spot. */
     private var lastRouteKey: String? = null
     private var lastPlanSettingsKey: String? = null
@@ -172,7 +179,7 @@ class PlaybackService : Service() {
         // The very first apply happens right here (no stream exists yet, so it is instant) so the
         // first song already opens with the saved Output / Exclusive / Bit-perfect choices.
         val initialSettings = settings.state.value
-        EngineSettings.apply(engine, initialSettings)
+        EngineSettings.apply(engine, initialSettings, usbDirect = initialSettings.usbDirect && routeMonitor.preferredDeviceId == 0)
         lastPlanSettingsKey = planSettingsKey(initialSettings)
         routeMonitor.refresh()
         val startRoute = routeMonitor.route.value
@@ -378,7 +385,7 @@ class PlaybackService : Service() {
         try {
             engineSettingsExecutor.execute {
                 try {
-                    EngineSettings.apply(engine, state)
+                    EngineSettings.apply(engine, state, usbDirect = state.usbDirect && routeMonitor.preferredDeviceId == 0)
                 } catch (e: Exception) {
                     Log.w(TAG, "Applying settings to the engine failed", e)
                 }
@@ -412,6 +419,28 @@ class PlaybackService : Service() {
         queueManager.reloadCurrent(engine.getCurrentPositionMs(), startPaused = !engine.isPlaying())
     }
 
+    /**
+     * Sends the sound to another output: [deviceId] is an AudioDeviceInfo id from the Output list, 0 hands the
+     * choice back to Android (and to Direct USB, when a DAC is ready). The song that is playing moves at once.
+     */
+    fun selectOutput(deviceId: Int) {
+        if (destroyed) return
+        if (routeMonitor.preferredDeviceId == deviceId) return
+        routeMonitor.select(deviceId)
+        syncPinnedOutput()
+        refreshAll()
+    }
+
+    /** Makes what the engine does match the monitor's pick; re-plans the song when the pick changed. */
+    private fun syncPinnedOutput() {
+        val pick = routeMonitor.preferredDeviceId
+        if (pick == pinnedDeviceId) return
+        pinnedDeviceId = pick
+        // Direct USB owns the whole stream, so it has to step aside for any other output.
+        engine.setUsbDirect(settings.state.value.usbDirect && pick == 0)
+        replanCurrentSong()
+    }
+
     /** A USB DAC became usable (or stopped being so): the song that is playing should move to the right output. */
     private fun onUsbDirectChanged() {
         if (destroyed) return
@@ -421,6 +450,7 @@ class PlaybackService : Service() {
     private fun onRouteChanged(route: OutputRoute) {
         if (destroyed) return
         usbDirect.refresh()
+        syncPinnedOutput()  // the pick may have been dropped (a device came or went)
         val key = routeKey(route)
         val previous = lastRouteKey
         lastRouteKey = key
@@ -459,11 +489,13 @@ class PlaybackService : Service() {
         val route = routeMonitor.route.value
         val nativeRate = routeMonitor.nativeSampleRateHz
         val usb = route.kind == RouteKind.USB_DAC
+        val pinned = routeMonitor.preferredDeviceId  // an output picked on Now Playing (0 = none)
+        pinnedDeviceId = pinned
 
         // Direct USB: Resonix drives the DAC itself, so Android's mixer, its volume and the bit-perfect mixer
         // play no part. The engine picks the DAC's format and, if the DAC lacks the song's rate, converts to
         // the nearest one it has. (If it cannot play the song after all, the engine falls back to Android.)
-        if (s.usbDirect && usbDirect.ready) {
+        if (s.usbDirect && usbDirect.ready && pinned == 0) {
             usbBitPerfect?.release()
             if (!usbDirectActive || bitPerfectActive) {
                 usbDirectActive = true
@@ -526,7 +558,7 @@ class PlaybackService : Service() {
         engine.setPlatformMixerRate(mixerRate, route.deviceId)
 
         engine.setOutputPlan(
-            deviceId = if (bitPerfectMixer) route.deviceId else 0,
+            deviceId = if (bitPerfectMixer || pinned > 0) route.deviceId else 0,
             forcedRateHz = forcedRate,
             formatPref = formatPref,
             bitPerfectMixer = bitPerfectMixer,

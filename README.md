@@ -2,7 +2,7 @@
 
 <br/>
 
-<img src="docs/logo.svg" alt="Resonix app icon" width="160" />
+<img src="docs/logo.png" alt="Resonix logo" width="160" />
 
 # Resonix
 
@@ -108,6 +108,8 @@ No accounts. No ads. No telemetry. The app does not even ask for the Internet pe
 - **Bit-perfect sample rates** — each song plays at its own rate, or the nearest rate the output accepts. Switch it off and everything goes out at the device's own rate, so the stream never reopens between songs.
 - **USB DAC bit-perfect (Android 14+)** — picks the best format the DAC offers and asks the system for a strict stream: no conversion, no resampling, no effects.
 - **Output awareness** — knows whether sound goes to a USB DAC, AUX, Bluetooth, HDMI or the speaker. Plugging a DAC in or out re-plans the song and carries on from the same position.
+- **Output button** (on both Now Playing looks) — lists the outputs that are connected right now (phone speaker, AUX, USB DAC, Bluetooth, HDMI) and sends the song to the one you tap; Resonix asks Android for that device when it opens the stream, so the song moves on the spot. The pick lasts until an output is plugged in or taken out, then Android decides again. With Direct USB on, the DAC is the first row, and picking another output steps Direct USB aside until you pick the DAC again.
+- **Audio pipeline** — under that list: a card that shows, top to bottom, the route of the song that is playing — file, decoder, sample-rate conversion, buffer, equalizer, bass shelf, stereo width, gain and balance, limiter, final rounding, output stream and device — and whether each optional stage is acting on the samples or out of the way.
 - **Output format** — Auto (32-bit float), Float, 32, 24 or 16 bit. The engine does the final rounding itself.
 - **TPDF dither** — Off, Auto or Always. *Auto* adds it only when the signal was changed or has to be rounded down.
 - **Resampler quality** — Standard, High or Maximum.
@@ -142,7 +144,7 @@ No accounts. No ads. No telemetry. The app does not even ask for the Internet pe
 #### Interface
 - **Neumorphic design** — raised plates, pressed-in tracks, knobs and sliders, drawn with custom components.
 - **Theme** — Light, Dark or follow the system, with five accent colours: Crimson, Kiwi, Ocean, Violet and Amber.
-- **Now Playing** — full-frame artwork that fades into a background tinted from the cover's own colours, or a framed plate. Drag the cover down to close.
+- **Now Playing** — full-frame artwork that fades into a background tinted from the cover's own colours, or a framed plate. Drag the cover down to close. The file's format sits above the title, a title or artist too long for the screen slides sideways (it rests two seconds, moves at a steady pace, and rests again) instead of wrapping, and the foot of the screen has *Sound tools · Output · Queue*.
 - **Mini player**, a floating navigation bar (Home · Tools · Settings), optional haptic ticks and edge-to-edge layout.
 
     </td>

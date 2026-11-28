@@ -112,6 +112,9 @@ object PlaybackController {
 
     fun seekTo(positionMs: Long) = runIfActive { it.seekTo(positionMs) }
 
+    /** Sends the sound to another output (an AudioDeviceInfo id from the Output list); 0 = let Android decide. */
+    fun selectOutput(deviceId: Int) = runIfActive { it.selectOutput(deviceId) }
+
     /** Starts the service if needed, so a timer set before the first song still fires. */
     fun setSleepTimer(context: Context, minutes: Int) {
         if (minutes <= 0) runIfActive { it.setSleepTimer(0) } else run(context) { it.setSleepTimer(minutes) }

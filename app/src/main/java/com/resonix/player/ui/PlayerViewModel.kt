@@ -20,6 +20,7 @@ import com.resonix.player.data.ScannedFolder
 import com.resonix.player.data.Track
 import com.resonix.player.audio.displayFormatName
 import com.resonix.player.playback.AudioRouteMonitor
+import com.resonix.player.playback.OutputDevice
 import com.resonix.player.playback.OutputRoute
 import com.resonix.player.playback.PlaybackController
 import com.resonix.player.playback.PlaybackSnapshot
@@ -83,6 +84,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Where the music is going (AUX / USB DAC / Bluetooth …) and what that device can do. */
     val outputRoute: StateFlow<OutputRoute> = AudioRouteMonitor.get(application).route
+
+    /** Every output that can be picked right now (the Output button on Now Playing). */
+    val outputDevices: StateFlow<List<OutputDevice>> = AudioRouteMonitor.get(application).devices
+
+    /** The output picked there (an AudioDeviceInfo id), or 0 while Android decides. */
+    val preferredOutput: StateFlow<Int> = AudioRouteMonitor.get(application).preferredId
 
     /** The sleep timer runs inside the service, so it survives the screens going away. */
     val sleepTimer: StateFlow<SleepTimerState?> = SleepTimerBus.state
@@ -178,6 +185,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun skipPrevious() = PlaybackController.previous()
 
     fun seekTo(positionMs: Long) = PlaybackController.seekTo(positionMs)
+
+    /** Sends the sound to the output with this key (see OutputChoice.key); 0 = let Android decide. */
+    fun selectOutput(key: Int) = PlaybackController.selectOutput(key)
 
     /**
      * Plays every track in [track]'s folder as a queue, starting from this one. Note:
