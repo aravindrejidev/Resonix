@@ -7,8 +7,6 @@ import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -16,10 +14,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,7 +26,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,10 +39,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,41 +50,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import com.resonix.player.audio.isLosslessFormat
 import com.resonix.player.data.Track
 import com.resonix.player.playback.QueueSnapshot
-import com.resonix.player.ui.ArtPalette
 import com.resonix.player.ui.NowPlayingUiState
 import com.resonix.player.ui.OutputChoice
 import com.resonix.player.ui.OutputUiState
 import com.resonix.player.ui.PipelineStage
+import com.resonix.player.ui.components.CoverBackdrop
 import com.resonix.player.ui.components.MarqueeText
 import com.resonix.player.ui.components.OutputSheet
 import com.resonix.player.ui.components.PipelineCard
@@ -108,16 +89,14 @@ import com.resonix.player.ui.neo.neoFlat
 import com.resonix.player.ui.neo.neoFloating
 import com.resonix.player.ui.neo.rememberHaptic
 import com.resonix.player.ui.outputIcon
-import com.resonix.player.ui.qualityCaption
 import com.resonix.player.ui.rememberAlbumArt
+import com.resonix.player.ui.theme.AccentColor
 import com.resonix.player.ui.theme.LocalNeoColors
+import com.resonix.player.ui.theme.NeoColors
 import com.resonix.player.ui.theme.NeoType
-import com.resonix.player.ui.tintFromBitmap
-import kotlinx.coroutines.Dispatchers
+import com.resonix.player.ui.theme.neoColors
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * The full-screen player. One structure, two looks, top to bottom:
@@ -262,7 +241,7 @@ fun NowPlayingScreen(
             animationSpec = tween(260),
             label = "nowPlayingLook",
         ) { full ->
-            if (full) FullFrameLayout(controls) else FramedLayout(controls)
+            if (full) BleedLayout(controls) else FramedLayout(controls)
         }
 
         PlayerMenu(
@@ -332,405 +311,13 @@ private class PlayerControls(
     val onOpenTools: () -> Unit,
 )
 
-// ──────────────────────────── full-frame look ────────────────────────────
-
-/**
- * The cover runs edge to edge up under the status bar, at most as tall as it is wide — it is never
- * zoomed past that to fill a taller screen, so none of it is cropped away. Its lower part then
- * dissolves into a background tinted from its own colours, and that background carries the rest
- * of the screen.
- *
- * Everything under the cover has a fixed place in one column, top to bottom, and each thing is
- * said once:
- *
- *     cover
- *     ── format · bit depth · rate ── title ── artist ──       (the file, then the song)
- *     ── seek bar ── times with the quality label between ──   (where in the song)
- *     ── previous · play / pause · next ──                     (what to play)
- *     ── [volume] ── sound tools · OUTPUT · queue ── device    (where it goes)
- *
- * The title starts inside the end of the cover's fade, the foot is pinned to the bottom, and the
- * height left over is shared out as even gaps between the groups (each with a smallest and a
- * largest size). Only if a very tall screen still has height to spare does the rest go above the
- * title, as plain background under the cover. The groups are placed by hand ([Layout] below).
- *
- * Three things keep the join between picture and background invisible:
- *  - the page behind is a single gradient, and the cover is faded out *into* it (its own alpha is
- *    masked), rather than a coloured overlay being laid over the cover;
- *  - the fade follows a smootherstep curve cut into many stops, so neither end of it shows as a line;
- *  - the background tint is read from the lower part of the cover, the part the fade passes through.
- */
-@Composable
-private fun FullFrameLayout(c: PlayerControls) {
-    val state = c.state
-    val neo = LocalNeoColors.current
-
-    val art by rememberAlbumArt(state.albumArtUri.ifBlank { state.contentUri }, 1024)
-    val fallbackTint = remember(neo.accent) { Color(ArtPalette.tintFor(neo.accent.toArgb())) }
-    val tint by rememberArtTint(art, fallbackTint)
-    val deep = lerp(tint, Color.Black, 0.55f)
-    val page = remember(tint, deep) { pageBrush(tint, deep) }
-
-    // How tall the cover is allowed to be, as a share of the screen width: a square cover gets 1.0
-    // (shown whole, never zoomed in); a wider one gets less, so it is not cropped at the sides either.
-    val coverRatio by animateFloatAsState(
-        targetValue = art?.let { (it.height.toFloat() / it.width).coerceIn(COVER_MIN_RATIO, COVER_MAX_RATIO) }
-            ?: COVER_MAX_RATIO,
-        animationSpec = tween(300),
-        label = "coverRatio",
-    )
-
-    val primary = Color.White
-    val secondary = Color.White.copy(alpha = 0.68f)
-    val tertiary = Color.White.copy(alpha = 0.46f)
-
-    val currentOnClose by rememberUpdatedState(c.onClose)
-
-    // One background for the whole screen. The cover fades into exactly this, so there is nothing
-    // to match up between the picture and what is under it.
-    Layout(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(page),
-        content = {
-            // ── 1 · the cover, edge to edge, up under the status bar ──
-            Box(
-                modifier = Modifier
-                    // Drag the cover down to close, like a sheet.
-                    .pointerInput(Unit) {
-                        var total = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { total = 0f },
-                            onDragEnd = {
-                                if (total > 140f) currentOnClose()
-                                total = 0f
-                            },
-                            onDragCancel = { total = 0f },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                total += dragAmount
-                            },
-                        )
-                    },
-            ) {
-                // The picture and the fade. Kept in one layer so the mask only touches the picture.
-                Box(modifier = Modifier.fillMaxSize().dissolveBottom(DISSOLVE_FRACTION)) {
-                    Crossfade(
-                        targetState = art,
-                        modifier = Modifier.fillMaxSize(),
-                        animationSpec = tween(350),
-                        label = "fullFrameArt",
-                    ) { shown ->
-                        if (shown != null) {
-                            Image(
-                                bitmap = shown,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                // Only matters for a cover that is not square: keep the top of it,
-                                // where titles usually are.
-                                alignment = BiasAlignment(0f, -0.4f),
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.12f), tint))),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = NeoIcons.Music,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.25f),
-                                    modifier = Modifier.size(110.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Keeps the status bar and the buttons readable on any cover; eased so it has no edge.
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(150.dp)
-                        .background(Brush.verticalGradient(*TopScrimStops)),
-                )
-
-                TopBar(
-                    c = c,
-                    onArt = true,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding(),
-                )
-            }
-
-            // ── 2 · what is playing: what the file is, then the title and the artist ──
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = SIDE_MARGIN),
-            ) {
-                val caption = qualityCaption(state)
-                if (caption.isNotBlank()) {
-                    Text(
-                        text = caption,
-                        color = tertiary,
-                        style = NeoType.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
-                TitleBlock(state, primary, secondary)
-            }
-
-            // ── 3 · where in the song: seek bar, then the times with the quality label between ──
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = SIDE_MARGIN),
-            ) {
-                FlatSeekBar(
-                    value = c.seekFraction,
-                    onValueChange = c.onSeekChange,
-                    onValueChangeFinished = c.onSeekFinish,
-                    enabled = state.durationMs > 0L,
-                    activeColor = primary,
-                    trackColor = Color.White.copy(alpha = 0.24f),
-                )
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = formatDuration(c.seekPositionMs),
-                        color = secondary,
-                        style = NeoType.caption,
-                        modifier = Modifier.align(Alignment.CenterStart),
-                    )
-                    QualityBadge(state, secondary, Modifier.align(Alignment.Center))
-                    Text(
-                        text = "-" + formatDuration((state.durationMs - c.seekPositionMs).coerceAtLeast(0L)),
-                        color = secondary,
-                        style = NeoType.caption,
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                    )
-                }
-            }
-
-            // ── 4 · what to play: previous, play / pause, next ──
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = SIDE_MARGIN),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FlatTransportButton(NeoIcons.Previous, "Previous", c.onPrevious, boxSize = 72.dp, iconSize = 40.dp, tint = primary)
-                FlatTransportButton(
-                    icon = if (state.isPlaying) NeoIcons.Pause else NeoIcons.Play,
-                    description = if (state.isPlaying) "Pause" else "Play",
-                    onClick = c.onPlayPause,
-                    boxSize = 96.dp,
-                    iconSize = 62.dp,
-                    tint = primary,
-                )
-                FlatTransportButton(NeoIcons.Next, "Next", c.onNext, boxSize = 72.dp, iconSize = 40.dp, tint = primary)
-            }
-
-            // ── 5 · the foot of the screen: volume (if shown), then where the sound goes ──
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = SIDE_MARGIN)
-                    .padding(bottom = 8.dp),
-            ) {
-                if (c.showVolume) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(NeoIcons.Volume, contentDescription = "Volume", tint = tertiary, modifier = Modifier.size(18.dp))
-                        FlatSeekBar(
-                            value = c.volume,
-                            onValueChange = c.onVolumeChange,
-                            onValueChangeFinished = {},
-                            enabled = true,
-                            activeColor = primary,
-                            trackColor = Color.White.copy(alpha = 0.24f),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(NeoIcons.Volume, contentDescription = null, tint = secondary, modifier = Modifier.size(24.dp))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
-                // Sound tools · Output (the one in the middle) · Queue.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FlatTransportButton(NeoIcons.Tools, "Sound tools", c.onOpenTools, boxSize = 56.dp, iconSize = 26.dp, tint = secondary)
-                    FlatTransportButton(
-                        icon = outputIcon(c.output.kind),
-                        description = "Output: ${c.output.label}",
-                        onClick = c.onOpenOutput,
-                        boxSize = 56.dp,
-                        iconSize = 28.dp,
-                        tint = primary,
-                    )
-                    FlatTransportButton(NeoIcons.Queue, "Queue", c.onOpenQueue, boxSize = 56.dp, iconSize = 26.dp, tint = secondary)
-                }
-                OutputCaption(c.output.label, tertiary, c.onOpenOutput)
-            }
-        },
-    ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-
-        // The groups under the cover take the room they need.
-        val loose = Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = height)
-        val info = measurables[1].measure(loose)
-        val seek = measurables[2].measure(loose)
-        val transport = measurables[3].measure(loose)
-        val foot = measurables[4].measure(loose)
-
-        // Smallest gap and the most it may grow by, for: info→seek, seek→transport, transport→foot.
-        val minGap = intArrayOf(GAP_INFO_SEEK.min.roundToPx(), GAP_SEEK_TRANSPORT.min.roundToPx(), GAP_TRANSPORT_FOOT.min.roundToPx())
-        val growBy = intArrayOf(GAP_INFO_SEEK.grow.roundToPx(), GAP_SEEK_TRANSPORT.grow.roundToPx(), GAP_TRANSPORT_FOOT.grow.roundToPx())
-        val minTotal = minGap.sum()
-
-        // The cover gets what is left over once those are in, up to its limit.
-        val ride = TITLE_RIDE_UP.roundToPx()
-        val groups = info.height + seek.height + transport.height + foot.height
-        val wanted = (width * coverRatio).roundToInt()
-        val room = (height - groups - minTotal + ride).coerceAtLeast(0)
-        val coverHeight = minOf(wanted, room)
-        val cover = measurables[0].measure(Constraints.fixed(width, coverHeight))
-
-        // Whatever height is still free is shared out between the three gaps, a little more of it
-        // above the seek bar. Any beyond what the gaps may take ends up under the cover.
-        val free = (height - ((coverHeight - ride) + groups)).coerceAtLeast(0)
-        val extra = (free - minTotal).coerceAtLeast(0)
-        val share = floatArrayOf(GAP_SHARE[0], GAP_SHARE[1], GAP_SHARE[2])
-        val shareSum = share.sum()
-        val gap = IntArray(3) { i -> minGap[i] + minOf(growBy[i], (extra * share[i] / shareSum).toInt()) }
-
-        // Stacked up from the bottom edge, so the foot never moves and rounding lands under the cover.
-        val footY = height - foot.height
-        val transportY = footY - gap[2] - transport.height
-        val seekY = transportY - gap[1] - seek.height
-        val infoY = (seekY - gap[0] - info.height).coerceAtLeast((coverHeight - ride).coerceAtLeast(0))
-
-        layout(width, height) {
-            cover.place(0, 0)
-            info.place(0, infoY)
-            seek.place(0, seekY)
-            transport.place(0, transportY)
-            foot.place(0, footY)
-        }
-    }
-}
-
-// ───────── the full-bleed cover's helpers ─────────
+// ───────── the full-bleed cover ─────────
 
 /** The window is at most this wide for its height (width ÷ height) for the cover to bleed. */
 private const val BLEED_MAX_ASPECT = 0.75f
 
 /** ...and at least this tall (dp), so there is room for the picture above the controls. */
 private const val BLEED_MIN_HEIGHT_DP = 600
-
-/** The cover is at most this tall for its width: square, so it is never zoomed in or cropped. */
-private const val COVER_MAX_RATIO = 1.0f
-
-/** ...and a wide cover is allowed to be this short at the least, relative to the width. */
-private const val COVER_MIN_RATIO = 0.8f
-
-/** The lower share of the cover that dissolves into the background. */
-private const val DISSOLVE_FRACTION = 0.40f
-
-/** How far the title starts up inside that fade. */
-private val TITLE_RIDE_UP = 36.dp
-
-/** Space at the left and right edge of everything under the cover. */
-private val SIDE_MARGIN = 24.dp
-
-/** A gap between two groups: never smaller than [min], and given at most [grow] more than that. */
-private class GapRange(val min: Dp, val grow: Dp)
-
-private val GAP_INFO_SEEK = GapRange(min = 16.dp, grow = 56.dp)
-private val GAP_SEEK_TRANSPORT = GapRange(min = 8.dp, grow = 40.dp)
-private val GAP_TRANSPORT_FOOT = GapRange(min = 8.dp, grow = 40.dp)
-
-/** How the free height is divided between those three gaps (a little more above the seek bar). */
-private val GAP_SHARE = floatArrayOf(1.2f, 1f, 1f)
-
-/** Smootherstep: 0 → 1 with zero slope at both ends, so an eased ramp has no visible start or stop. */
-private fun smootherStep(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    return x * x * x * (x * (x * 6f - 15f) + 10f)
-}
-
-/** The cover's alpha along the fade: opaque at the top of it, gone at the bottom. */
-private val DissolveStops: Array<Pair<Float, Color>> = Array(13) { i ->
-    val t = i / 12f
-    t to Color.Black.copy(alpha = 1f - smootherStep(t))
-}
-
-/** The darkening behind the status bar and top buttons: strongest at the edge, eased to nothing. */
-private val TopScrimStops: Array<Pair<Float, Color>> = Array(9) { i ->
-    val t = i / 8f
-    t to Color.Black.copy(alpha = 0.55f * (1f - smootherStep(t)))
-}
-
-/** The screen's background: the cover's tint down to where the fade ends, then easing to its deep shade. */
-private fun pageBrush(tint: Color, deep: Color): Brush {
-    val stops = ArrayList<Pair<Float, Color>>(10)
-    stops.add(0f to tint)
-    for (i in 0..8) {
-        val t = i / 8f
-        stops.add((0.45f + 0.55f * t) to lerp(tint, deep, smootherStep(t)))
-    }
-    return Brush.verticalGradient(*stops.toTypedArray())
-}
-
-/**
- * Fades the bottom [fraction] of whatever this wraps to transparent, along a smootherstep curve.
- * The fade is a mask on the content's own alpha, which is why it needs a layer of its own.
- */
-private fun Modifier.dissolveBottom(fraction: Float): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithCache {
-        val mask = Brush.verticalGradient(
-            *DissolveStops,
-            startY = size.height * (1f - fraction),
-            endY = size.height,
-        )
-        onDrawWithContent {
-            drawContent()
-            drawRect(brush = mask, blendMode = BlendMode.DstIn)
-        }
-    }
-
-/**
- * The dominant colour of the lower part of the cover — the part that dissolves into the page — as a
- * dark background tint; eases from one song's to the next.
- */
-@Composable
-private fun rememberArtTint(art: ImageBitmap?, fallback: Color): State<Color> {
-    val target = remember { mutableStateOf(fallback) }
-    LaunchedEffect(art, fallback) {
-        val argb = if (art == null) {
-            null
-        } else {
-            withContext(Dispatchers.Default) { tintFromBitmap(art.asAndroidBitmap(), fromFraction = 0.45f) }
-        }
-        target.value = if (argb != null) Color(argb) else fallback
-    }
-    return animateColorAsState(targetValue = target.value, animationSpec = tween(500), label = "artTint")
-}
 
 // ──────────────────────────── framed look ────────────────────────────
 
@@ -798,6 +385,91 @@ private fun FramedLayout(c: PlayerControls) {
             }
         }
 
+        ControlsSection(c)
+    }
+}
+
+// ──────────────────────────── full-frame look ────────────────────────────
+
+/**
+ * The same screen as the framed look — the same controls in the same order — with the cover turned into the
+ * background instead of sitting on a plate: the sharp cover as wide as the screen, up to the top edge, and under it
+ * the same cover flipped upside down and blurred, blending into the dominant colour ([CoverBackdrop]).
+ *
+ * The background is always dark, so the controls are drawn with the dark palette whatever the app theme says.
+ */
+@Composable
+private fun BleedLayout(c: PlayerControls) {
+    val neo = LocalNeoColors.current
+    val dark = remember(neo) { if (neo.isDark) neo else darkLike(neo) }
+    val art by rememberAlbumArt(c.state.albumArtUri.ifBlank { c.state.contentUri }, 1024)
+    // The height of the part above the controls: that is how tall the cover can be.
+    var areaPx by remember { mutableIntStateOf(0) }
+    val currentOnClose by rememberUpdatedState(c.onClose)
+
+    CompositionLocalProvider(LocalNeoColors provides dark) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            CoverBackdrop(art = art, areaPx = areaPx)
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .onSizeChanged { areaPx = it.height }
+                        // Drag the cover down to close, like a sheet.
+                        .pointerInput(Unit) {
+                            var total = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { total = 0f },
+                                onDragEnd = {
+                                    if (total > 140f) currentOnClose()
+                                    total = 0f
+                                },
+                                onDragCancel = { total = 0f },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    total += dragAmount
+                                },
+                            )
+                        },
+                ) {
+                    TopBar(
+                        c = c,
+                        onArt = true,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding(),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp),
+                ) {
+                    ControlsSection(c)
+                }
+            }
+        }
+    }
+}
+
+/** The app's dark palette in the accent the light one uses, for the controls over the always-dark full-frame cover. */
+private fun darkLike(light: NeoColors): NeoColors {
+    val accent = AccentColor.values().firstOrNull { it.onLight == light.accent } ?: AccentColor.CRIMSON
+    return neoColors(dark = true, accent = accent)
+}
+
+// ──────────────────────────── the controls (both looks) ────────────────────────────
+
+/** Title, artist, what the file is, seek bar, volume (if shown), transport and the Output pill — the same in both looks. */
+@Composable
+private fun ControlsSection(c: PlayerControls) {
+    val state = c.state
+    val neo = LocalNeoColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(18.dp))
         TitleBlock(state, neo.textPrimary, neo.textSecondary)
 
@@ -992,50 +664,6 @@ private fun TitleBlock(state: NowPlayingUiState, titleColor: Color, artistColor:
     )
 }
 
-/** "Hi-Res Lossless" / "Lossless" / the format — the small label centred under the seek bar. */
-@Composable
-private fun QualityBadge(state: NowPlayingUiState, color: Color, modifier: Modifier = Modifier) {
-    val lossless = isLosslessFormat(state.format) || state.format.uppercase(Locale.ROOT) in LOSSLESS_DISPLAY_NAMES
-    val label = when {
-        lossless && isHiRes(state.bitDepth, state.sampleRateHz) -> "Hi-Res Lossless"
-        lossless -> "Lossless"
-        else -> state.format.uppercase(Locale.ROOT)
-    }
-    if (label.isBlank()) return
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(imageVector = NeoIcons.Equalizer, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        Text(text = label, color = color, style = NeoType.caption, maxLines = 1)
-    }
-}
-
-private val LOSSLESS_DISPLAY_NAMES = setOf("PCM", "DSD", "WAV", "AIFF", "ALAC", "FLAC", "APE", "WAVPACK", "TTA")
-
-/** Where the sound goes ("Phone speaker", a DAC's name …), centred under the Output button; tap to change it. */
-@Composable
-private fun OutputCaption(label: String, color: Color, onClick: () -> Unit) {
-    if (label.isBlank()) return
-    val haptic = rememberHaptic()
-    Text(
-        text = label,
-        color = color,
-        style = NeoType.caption,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
-                haptic()
-                onClick()
-            }
-            .padding(top = 2.dp, bottom = 6.dp),
-    )
-}
-
 /** The Output button of the framed look: a flat pill with the kind of output and where the sound goes. */
 @Composable
 private fun OutputPill(output: OutputUiState, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -1065,122 +693,6 @@ private fun OutputPill(output: OutputUiState, onClick: () -> Unit, modifier: Mod
         )
     }
 }
-
-/** A bare play / skip glyph that shrinks a little while pressed (full-frame look). */
-@Composable
-private fun FlatTransportButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    boxSize: Dp,
-    iconSize: Dp,
-    tint: Color,
-) {
-    val haptic = rememberHaptic()
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.86f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
-        label = "flatTransportScale",
-    )
-    Box(
-        modifier = Modifier
-            .size(boxSize)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .clickable(interactionSource = source, indication = null, role = Role.Button) {
-                haptic()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Crossfade(targetState = icon, animationSpec = tween(150), label = "flatTransportIcon") { shown ->
-            Icon(imageVector = shown, contentDescription = description, tint = tint, modifier = Modifier.size(iconSize))
-        }
-    }
-}
-
-/**
- * A slim, flat seek / volume bar. Tap to jump, drag to scrub; it thickens while held. The gesture
- * handling is the same as NeoSlider's (tap detector outside, drag detector inside).
- */
-@Composable
-private fun FlatSeekBar(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
-    enabled: Boolean,
-    activeColor: Color,
-    trackColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val currentOnChange by rememberUpdatedState(onValueChange)
-    val currentOnFinish by rememberUpdatedState(onValueChangeFinished)
-    var held by remember { mutableStateOf(false) }
-    val thickness by animateDpAsState(
-        targetValue = if (held) 10.dp else 6.dp,
-        animationSpec = tween(120),
-        label = "flatSeekThickness",
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(34.dp)
-            .pointerInput(enabled) {
-                if (enabled) {
-                    detectTapGestures { offset ->
-                        currentOnChange((offset.x / size.width).coerceIn(0f, 1f))
-                        currentOnFinish()
-                    }
-                }
-            }
-            .pointerInput(enabled) {
-                if (enabled) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            held = true
-                            currentOnChange((offset.x / size.width).coerceIn(0f, 1f))
-                        },
-                        onDragEnd = {
-                            held = false
-                            currentOnFinish()
-                        },
-                        onDragCancel = {
-                            held = false
-                            currentOnFinish()
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            currentOnChange((change.position.x / size.width).coerceIn(0f, 1f))
-                        },
-                    )
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(thickness)
-                .clip(CircleShape)
-                .background(trackColor),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fraction = value.coerceIn(0f, 1f))
-                    .fillMaxHeight()
-                    .background(if (enabled) activeColor else activeColor.copy(alpha = 0.4f)),
-            )
-        }
-    }
-}
-
-// ──────────────────────────── helpers ────────────────────────────
 
 /** Light or dark status / navigation bar icons, on whichever window hosts [view]. */
 private fun setLightSystemBars(view: View, light: Boolean) {
