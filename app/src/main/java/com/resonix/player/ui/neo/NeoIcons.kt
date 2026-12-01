@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Tv
@@ -107,6 +108,7 @@ object NeoIcons {
     val Bluetooth: ImageVector get() = Icons.Rounded.Bluetooth
     val Tv: ImageVector get() = Icons.Rounded.Tv
     val Timeline: ImageVector get() = Icons.Rounded.Timeline
+    val Lyrics: ImageVector get() = Icons.Rounded.FormatQuote
     val HiRes: ImageVector get() = Icons.Rounded.HighQuality
     val Volume: ImageVector get() = Icons.Rounded.VolumeUp
     val Surround: ImageVector get() = Icons.Rounded.SurroundSound

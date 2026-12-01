@@ -135,6 +135,7 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
     val sleepTimer by viewModel.sleepTimer.collectAsState()
     val outputRoute by viewModel.outputRoute.collectAsState()
     val outputDevices by viewModel.outputDevices.collectAsState()
+    val lyricsState by viewModel.lyrics.collectAsState()
     val preferredOutput by viewModel.preferredOutput.collectAsState()
     val usbDirectStatus by viewModel.usbDirect.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
@@ -441,6 +442,7 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
                 onQueueClear = { viewModel.clearUpcoming() },
                 onQueueMove = { from, to -> viewModel.moveQueueItem(from, to) },
                 onTrackMenu = { menuTrack = it },
+                lyrics = lyricsState,
                 output = outputUi,
                 onSelectOutput = { choice -> viewModel.selectOutput(choice.key) },
                 pipeline = { SignalPath.build(nowPlaying, settings, outputRoute, usbDirectStatus) },

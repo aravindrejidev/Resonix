@@ -67,10 +67,13 @@ import androidx.core.view.WindowCompat
 import com.resonix.player.data.Track
 import com.resonix.player.playback.QueueSnapshot
 import com.resonix.player.ui.NowPlayingUiState
+import com.resonix.player.lyrics.LyricsState
 import com.resonix.player.ui.OutputChoice
 import com.resonix.player.ui.OutputUiState
 import com.resonix.player.ui.PipelineStage
 import com.resonix.player.ui.components.CoverBackdrop
+import com.resonix.player.ui.components.rememberDarkNeoColors
+import com.resonix.player.ui.components.LyricsPanel
 import com.resonix.player.ui.components.MarqueeText
 import com.resonix.player.ui.components.OutputSheet
 import com.resonix.player.ui.components.PipelineCard
@@ -90,11 +93,8 @@ import com.resonix.player.ui.neo.neoFloating
 import com.resonix.player.ui.neo.rememberHaptic
 import com.resonix.player.ui.outputIcon
 import com.resonix.player.ui.rememberAlbumArt
-import com.resonix.player.ui.theme.AccentColor
 import com.resonix.player.ui.theme.LocalNeoColors
-import com.resonix.player.ui.theme.NeoColors
 import com.resonix.player.ui.theme.NeoType
-import com.resonix.player.ui.theme.neoColors
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -140,6 +140,8 @@ fun NowPlayingScreen(
     onQueueMove: (from: Int, to: Int) -> Unit,
     /** Press and hold on a queued song: its actions (play next, playlists …). */
     onTrackMenu: (Track) -> Unit,
+    /** The lyrics of the song that is playing (the Lyrics button, left of the Output pill). */
+    lyrics: LyricsState,
     /** The Output button: where the sound goes now, and everything it can be sent to. */
     output: OutputUiState,
     onSelectOutput: (OutputChoice) -> Unit,
@@ -177,6 +179,8 @@ fun NowPlayingScreen(
     BackHandler(enabled = menuOpen) { menuOpen = false }
     var queueOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = queueOpen) { queueOpen = false }
+    var lyricsOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = lyricsOpen) { lyricsOpen = false }
     var outputOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = outputOpen) { outputOpen = false }
     // Declared after the Output panel, so Back closes the pipeline card first and the panel second.
@@ -223,6 +227,8 @@ fun NowPlayingScreen(
         onPrevious = onPrevious,
         onClose = onClose,
         onMore = { menuOpen = true },
+        lyrics = lyrics,
+        onOpenLyrics = { lyricsOpen = true },
         output = output,
         onOpenOutput = { outputOpen = true },
         onOpenQueue = { queueOpen = true },
@@ -272,6 +278,21 @@ fun NowPlayingScreen(
             )
         }
 
+        LyricsPanel(
+            visible = lyricsOpen,
+            state = lyrics,
+            artUri = state.albumArtUri.ifBlank { state.contentUri },
+            title = state.title,
+            artist = state.artist,
+            positionMs = state.positionMs,
+            isPlaying = state.isPlaying,
+            onSeek = onSeek,
+            onPlayPause = onPlayPause,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onClose = { lyricsOpen = false },
+        )
+
         OutputSheet(
             visible = outputOpen,
             output = output,
@@ -305,6 +326,8 @@ private class PlayerControls(
     val onPrevious: () -> Unit,
     val onClose: () -> Unit,
     val onMore: () -> Unit,
+    val lyrics: LyricsState,
+    val onOpenLyrics: () -> Unit,
     val output: OutputUiState,
     val onOpenOutput: () -> Unit,
     val onOpenQueue: () -> Unit,
@@ -400,8 +423,7 @@ private fun FramedLayout(c: PlayerControls) {
  */
 @Composable
 private fun BleedLayout(c: PlayerControls) {
-    val neo = LocalNeoColors.current
-    val dark = remember(neo) { if (neo.isDark) neo else darkLike(neo) }
+    val dark = rememberDarkNeoColors()
     val art by rememberAlbumArt(c.state.albumArtUri.ifBlank { c.state.contentUri }, 1024)
     // The height of the part above the controls: that is how tall the cover can be.
     var areaPx by remember { mutableIntStateOf(0) }
@@ -454,12 +476,6 @@ private fun BleedLayout(c: PlayerControls) {
             }
         }
     }
-}
-
-/** The app's dark palette in the accent the light one uses, for the controls over the always-dark full-frame cover. */
-private fun darkLike(light: NeoColors): NeoColors {
-    val accent = AccentColor.values().firstOrNull { it.onLight == light.accent } ?: AccentColor.CRIMSON
-    return neoColors(dark = true, accent = accent)
 }
 
 // ──────────────────────────── the controls (both looks) ────────────────────────────
@@ -569,8 +585,35 @@ private fun ControlsSection(c: PlayerControls) {
         }
 
         Spacer(Modifier.height(14.dp))
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            OutputPill(c.output, onClick = c.onOpenOutput)
+        // Lyrics · where the sound goes · queue
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NeoIconButton(
+                icon = NeoIcons.Lyrics,
+                onClick = c.onOpenLyrics,
+                diameter = 44.dp,
+                iconSize = 20.dp,
+                contentDescription = "Lyrics",
+                // Dimmed while there are none; it still opens the page, which says where they are looked for.
+                tint = if (c.lyrics is LyricsState.Ready) Color.Unspecified else neo.textTertiary,
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                OutputPill(c.output, onClick = c.onOpenOutput)
+            }
+            NeoIconButton(
+                icon = NeoIcons.Queue,
+                onClick = c.onOpenQueue,
+                diameter = 44.dp,
+                iconSize = 20.dp,
+                contentDescription = "Queue",
+            )
         }
         Spacer(Modifier.height(14.dp))
     }

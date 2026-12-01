@@ -43,7 +43,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.resonix.player.ui.ArtPalette
 import com.resonix.player.ui.neo.NeoIcons
+import com.resonix.player.ui.theme.AccentColor
 import com.resonix.player.ui.theme.LocalNeoColors
+import com.resonix.player.ui.theme.NeoColors
+import com.resonix.player.ui.theme.neoColors
 import com.resonix.player.ui.tintFromBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,6 +94,8 @@ fun CoverBackdrop(
     art: ImageBitmap?,
     areaPx: Int,
     modifier: Modifier = Modifier,
+    /** Only the blurred cover and the colour wash, with no sharp cover on top (the lyrics page). */
+    blurOnly: Boolean = false,
 ) {
     val neo = LocalNeoColors.current
     val fallbackTint = remember(neo.accent) { Color(ArtPalette.tintFor(neo.accent.toArgb())) }
@@ -104,7 +109,7 @@ fun CoverBackdrop(
         val density = LocalDensity.current
         val widthPx = constraints.maxWidth.toFloat()
         val wanted = if (areaPx > 0) areaPx + with(density) { RIDE_UP.toPx() } else widthPx * 1.15f
-        val coverPx = wanted.coerceIn(widthPx * MIN_COVER_RATIO, widthPx * MAX_COVER_RATIO)
+        val coverPx = if (blurOnly) widthPx * MAX_COVER_RATIO else wanted.coerceIn(widthPx * MIN_COVER_RATIO, widthPx * MAX_COVER_RATIO)
         val coverDp = with(density) { coverPx.toDp() }
 
         // 1 · the base: the cover's deep tint
@@ -133,7 +138,7 @@ fun CoverBackdrop(
         }
 
         // 3 · the sharp cover, dissolving along its lower part into what is behind it
-        Box(
+        if (!blurOnly) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(coverDp)
@@ -172,6 +177,10 @@ fun CoverBackdrop(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
+                    if (blurOnly) {
+                        drawRect(deep.copy(alpha = (0.52f + extraWash).coerceAtMost(0.92f)))
+                        return@drawBehind
+                    }
                     val h = size.height
                     val seam = (coverPx / h).coerceIn(0.05f, 0.95f)
                     drawRect(
@@ -194,6 +203,23 @@ fun CoverBackdrop(
                 .height(150.dp)
                 .background(Brush.verticalGradient(*TopScrimStops)),
         )
+    }
+}
+
+/**
+ * The app's dark palette (in the accent the light one uses), for controls drawn over a backdrop that is always dark —
+ * the full-frame cover and the lyrics page — whatever the app's own theme says.
+ */
+@Composable
+fun rememberDarkNeoColors(): NeoColors {
+    val neo = LocalNeoColors.current
+    return remember(neo) {
+        if (neo.isDark) {
+            neo
+        } else {
+            val accent = AccentColor.values().firstOrNull { it.onLight == neo.accent } ?: AccentColor.CRIMSON
+            neoColors(dark = true, accent = accent)
+        }
     }
 }
 

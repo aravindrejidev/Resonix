@@ -19,6 +19,8 @@ import com.resonix.player.data.MediaStoreScanner
 import com.resonix.player.data.ScannedFolder
 import com.resonix.player.data.Track
 import com.resonix.player.audio.displayFormatName
+import com.resonix.player.lyrics.LyricsLoader
+import com.resonix.player.lyrics.LyricsState
 import com.resonix.player.playback.AudioRouteMonitor
 import com.resonix.player.playback.OutputDevice
 import com.resonix.player.playback.OutputRoute
@@ -35,7 +37,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -108,6 +113,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(NowPlayingUiState())
     val uiState: StateFlow<NowPlayingUiState> = _uiState.asStateFlow()
 
+    private val _lyrics = MutableStateFlow<LyricsState>(LyricsState.None)
+
+    /** The lyrics of the song that is playing; looked for again each time the song changes. */
+    val lyrics: StateFlow<LyricsState> = _lyrics.asStateFlow()
+
     private val _libraryTracks = MutableStateFlow<List<Track>>(emptyList())
     val libraryTracks: StateFlow<List<Track>> = _libraryTracks.asStateFlow()
 
@@ -126,6 +136,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         val context = getApplication<Application>()
+        viewModelScope.launch {
+            _uiState.map { it.contentUri }.distinctUntilChanged().collectLatest { uri ->
+                if (uri.isBlank()) {
+                    _lyrics.value = LyricsState.None
+                } else {
+                    _lyrics.value = LyricsState.Loading
+                    val found = try {
+                        LyricsLoader.load(context, uri)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    _lyrics.value = if (found != null) LyricsState.Ready(found) else LyricsState.None
+                }
+            }
+        }
         viewModelScope.launch {
             AppDatabase.getInstance(context).trackDao().getAllTracks().collect {
                 _libraryTracks.value = it

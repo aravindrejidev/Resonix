@@ -220,11 +220,11 @@ Resonix can now play to a USB DAC **without Android's audio stack**: no AudioFli
 
 ## Changed
 * **The logo** is the new mark (the "R" with the play triangle between waveform bars, in its ring). App icon: `drawable-nodpi/ic_launcher_logo.png` (432 × 432 px, the mark inside the central 66 dp circle, transparent around it) shown by `ic_launcher_foreground.xml`; the background layer is plain black, the black behind the logo. README header: `docs/logo.png` (the old `docs/logo.svg` is replaced). `docs/banner.svg` has the new mark in place of the old icon on its plate (everything else in the banner is as it was).
-* **Now Playing, full-frame look, reordered** so each thing is said once and in one place: cover → what the file is (format · bit depth · rate · bitrate · channels, now *above* the title) → title → artist → seek bar → times with the quality label between → previous / play / next → volume (when shown) → **Sound tools · Output · Queue**, with where the sound goes written under them. The separate output line is gone (its details moved into the Output panel), and the layout is switched to the framed look below 600 dp of height instead of 560, because the foot is taller.
+* **Now Playing, full-frame look** now has exactly the controls of the framed look (title, artist, format chips, seek bar, volume, transport, Output pill); only the cover differs. See *Round 10, second pass* below.
 * **Title and artist never wrap.** `MarqueeText` keeps them on one line; one that does not fit rests 2 s, slides left at a steady 34 dp/s until its own copy is exactly where it started (56 dp gap, so the loop point cannot be seen), rests 2 s and goes on. The ends fade out while it moves. A song with a short name does not move at all. Used in both looks.
 
 ## Added
-* **Output button** on both looks (bare icon in the middle of the foot in the full-frame look, a pill under the transport in the framed look). It opens a panel with the outputs that are connected (phone speaker, AUX, USB DAC, Bluetooth, HDMI — not the earpiece or call links), the one in use ticked. Tapping one hands its device id to the engine (`AudioRouteMonitor.select` → `PlaybackService.selectOutput`), the song is re-planned and reopened on it from the same position. Details:
+* **Output button** on both looks (a pill under the transport). It opens a panel with the outputs that are connected (phone speaker, AUX, USB DAC, Bluetooth, HDMI — not the earpiece or call links), the one in use ticked. Tapping one hands its device id to the engine (`AudioRouteMonitor.select` → `PlaybackService.selectOutput`), the song is re-planned and reopened on it from the same position. Details:
   * A pick holds until an output is added or removed; then it is let go and Android decides again (plugging in headphones should move the sound to them).
   * `AudioRouteMonitor` now publishes `devices` (the list, in a steady order) and `preferredId`; `route` follows the pick, so everything planned from the route (rates, bit-perfect, volume) follows it too.
   * With **Direct USB** on and a DAC ready, Android no longer lists the DAC, so it gets a first row of its own; picking any other output sets the engine's Direct USB flag off (`EngineSettings.apply(…, usbDirect)`) and plans through Android; picking the DAC row hands the choice back.
@@ -237,4 +237,31 @@ Resonix can now play to a USB DAC **without Android's audio stack**: no AudioFli
 ## Known limits
 * If Android refuses to route to the picked device the engine falls back to Android's own choice (as it does for any device id it cannot open) and the list still shows the pick ticked; the engine does not report which device it really got.
 * The Output pick is not saved: after the app is closed, Android decides again.
+
+## Round 10, second pass – the full-frame cover as one continuous background
+
+The first pass of this round re-ordered the full-frame screen as if it were a separate screen (flat controls, a three-button foot). What was wanted was only the cover treatment, so that is what this pass does, and the full-frame look goes back to the framed look's controls.
+* **`CoverBackdrop`** builds one background from the cover itself: the sharp cover as wide as the screen, up to the top edge (at most 1.25 × the width tall, cropped at the sides to get there); behind and below it the same cover **flipped upside down and blurred heavily** (shrunk in halves to 64 px and box-blurred in three passes, off the main thread), so it starts with the very colours the sharp cover ends with; the sharp cover's lower third dissolves into it along a smootherstep curve, so there is no edge; over the blurred part a wash of the cover's dominant colour, deepening towards the bottom (deeper when the cover is bright, so the white text stays readable). A very tall screen continues the mirroring. A song with no cover gets a plain wash of the tint.
+* The controls are one `ControlsSection` used by both looks. The full-frame look draws them with the dark palette whatever the app theme says (the background is always dark).
+* Removed: the hand-measured full-frame `Layout`, the flat transport buttons / seek bar, the three-button foot and the output caption.
+* The box blur was compiled and run on its own (uniform colour stays uniform, a point spreads symmetrically, an edge gives a monotonic ramp); the Compose parts are **not compiled**.
+
+---
+
+# Round 11 – lyrics
+
+## Added
+* **Lyrics page**, opened by a new button left of the Output pill (the Queue button now sits right of it, so the row is *lyrics · output · queue*). Over a blurred copy of the cover (`CoverBackdrop(blurOnly = true)`, always dark like the full-frame look), with previous / play / next at the foot.
+  * Synced lyrics: the current line is full size and bright, the others dim and a little smaller; it is kept a quarter of the way down; word-synced lines light up word by word, driven by a position that is moved on every frame between the service's updates; a tap on a line seeks to it; dragging pauses the following for 3.5 s; lines of the second singer of a TTML duet are right-aligned; a second text at the same moment (translation, transliteration) is shown under the line; a pause shows a small note.
+  * Plain lyrics are plain scrolling text. With no lyrics the page says where they are looked for, and the button is dimmed.
+* **Formats** (`lyrics/Lyrics.kt`, no Android classes, so it was compiled and run on its own): LRC (multiple leading times, header tags, `[offset:]`, `h:mm:ss`, translation merging), ELRC (`<mm:ss.xx>` and mid-line `[mm:ss.xx]` word tags, spaces kept), TTML (a small built-in XML reader; clock, offset and plain-seconds times; spans timed on the same clock as the `<p>` or from its start; `agent` voices; background vocals; line-only TTML), plain text. The first of these is chosen by what the text looks like, not only by its file name.
+* **Where lyrics come from** (`lyrics/LyricsLoader.kt`): a file with the song's name in the song's folder — `.ttml`, `.elrc`, `.lrc`, `.txt` (also `Song.en.lrc`) — found through the folder access the person granted (the folder is asked from the provider, or worked out from a path-like document id); then the lyrics inside the file (`lyrics/EmbeddedLyrics.kt`: FLAC Vorbis comments, ID3v2.2–2.4 `USLT` / `SYLT` (ms) / `TXXX`, MP4 `©lyr` with `moov` at either end). Word sync beats line sync beats plain; a file next to the song beats one inside it when they are equal. Looked up each time the song changes (`PlayerViewModel.lyrics`).
+
+## Checked
+* The parsers and tag readers were compiled with kotlinc and run on LRC / ELRC / TTML samples (including Malayalam text, offsets, translations, Apple-style TTML with two singers, broken XML) and on real FLAC, MP3 (ID3v2.3 and 2.4, UTF-16 and UTF-8) and M4A files (made with PyAV and tagged with mutagen).
+* The Compose and Android parts (the page, the loader, the Now Playing row) pass a syntax check only and are **not compiled**.
+
+## Not done
+* Ogg Vorbis / Opus tags, SYLT in MPEG frames, lyrics fetched from the internet (the app has no INTERNET permission).
+* Sidecar files next to songs that come from the media library (not from a folder added in Resonix) are only found where Android still hands out the file path.
 
