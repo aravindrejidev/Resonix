@@ -1,32 +1,116 @@
 name: Signed Release
 
-# Builds a signed release APK and attaches it to a GitHub release.
-#   * Push a tag such as v0.2.0 to build and publish it, or
-#   * run the workflow by hand to just get the signed APK as a build artifact.
+# Builds a signed release APK and publishes it as a GitHub release.
 #
-# One-time setup (Settings -> Secrets and variables -> Actions):
-#   RESONIX_KEYSTORE_BASE64    the keystore file, base64-encoded:  base64 -w0 resonix-release.jks
+# HOW TO RELEASE
+#   Actions -> Signed Release -> Run workflow, then fill in:
+#     * Version name   e.g. 0.1.0      (shown to people in the app and on the release)
+#     * Version code  e.g. 1           (a whole number that must grow with every release; leave empty to
+#                                       work it out from the name: 0.2.1 -> 201)
+#     * Publish        on: makes the release (tag v<version name>) and attaches the APK;
+#                      off: only builds, and the signed APK is in the run's Artifacts
+#     * Pre-release    marks the release as a pre-release
+#     * Release notes  optional text for the top of the release page
+#   Pushing a tag such as v0.2.0 also works: the version name is taken from the tag, the code is worked out.
+#
+# ONE-TIME SETUP (Settings -> Secrets and variables -> Actions -> New repository secret):
+#   RESONIX_KEYSTORE_BASE64    the keystore file, base64-encoded (one line)
 #   RESONIX_KEYSTORE_PASSWORD  keystore password
 #   RESONIX_KEY_ALIAS          key alias
 #   RESONIX_KEY_PASSWORD       key password
-# Create a keystore once with:
-#   keytool -genkeypair -v -keystore resonix-release.jks -alias resonix -keyalg RSA -keysize 4096 -validity 10000
-# and keep it (and its passwords) safe: updates must be signed with the same key.
+# Keep the keystore and its passwords safe: every update must be signed with the same key.
 
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name, e.g. 0.1.0'
+        required: true
+        type: string
+      version_code:
+        description: 'Version code (a whole number, higher than the last release). Empty = worked out from the name'
+        required: false
+        type: string
+      publish:
+        description: 'Publish a GitHub release (tag v<version name>) with the APK'
+        required: true
+        type: boolean
+        default: true
+      prerelease:
+        description: 'Mark the release as a pre-release'
+        required: false
+        type: boolean
+        default: false
+      notes:
+        description: 'Release notes (optional)'
+        required: false
+        type: string
 
 permissions:
-  contents: write   # to attach the APK to the release
+  contents: write   # to create the tag and attach the APK to the release
 
 jobs:
   release-apk:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Work out the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_NAME: ${{ inputs.version_name }}
+          INPUT_CODE: ${{ inputs.version_code }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            NAME="$INPUT_NAME"
+            CODE="$INPUT_CODE"
+          else
+            NAME="${REF_NAME#v}"
+            CODE=""
+          fi
+          NAME="$(echo "$NAME" | sed 's/^[vV]//; s/[[:space:]]//g')"
+          CODE="$(echo "$CODE" | sed 's/[[:space:]]//g')"
+
+          if ! echo "$NAME" | grep -Eq '^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Version name '$NAME' is not like 0.1.0 (digits and dots, an optional -beta1 after)."
+            exit 1
+          fi
+          if [ -z "$CODE" ]; then
+            CORE="${NAME%%[-+]*}"
+            IFS=. read -r MAJOR MINOR PATCH _ <<< "$CORE"
+            CODE=$(( 10#${MAJOR:-0} * 10000 + 10#${MINOR:-0} * 100 + 10#${PATCH:-0} ))
+            echo "Version code not given: $NAME -> $CODE"
+          fi
+          if ! echo "$CODE" | grep -Eq '^[0-9]+$' || [ "$CODE" -lt 1 ] || [ "$CODE" -gt 2100000000 ]; then
+            echo "::error::Version code '$CODE' must be a whole number between 1 and 2100000000."
+            exit 1
+          fi
+
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "### Resonix $NAME (version code $CODE)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the signing secrets are set
+        env:
+          KS: ${{ secrets.RESONIX_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.RESONIX_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RESONIX_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RESONIX_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$KS" ] && missing="$missing RESONIX_KEYSTORE_BASE64"
+          [ -z "$KS_PASS" ] && missing="$missing RESONIX_KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && missing="$missing RESONIX_KEY_ALIAS"
+          [ -z "$KEY_PASS" ] && missing="$missing RESONIX_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::These repository secrets are not set:$missing (Settings -> Secrets and variables -> Actions). See the notes at the top of this workflow."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v6
 
@@ -55,12 +139,14 @@ jobs:
       - name: Restore the signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.RESONIX_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.RESONIX_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RESONIX_KEY_ALIAS }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Secret RESONIX_KEYSTORE_BASE64 is not set; see the notes at the top of this workflow."
+          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/resonix-release.jks"
+          if ! keytool -list -keystore "$RUNNER_TEMP/resonix-release.jks" -storepass "$KS_PASS" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::The keystore cannot be opened with these secrets: check RESONIX_KEYSTORE_BASE64 (all of it, one line), RESONIX_KEYSTORE_PASSWORD and RESONIX_KEY_ALIAS."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/resonix-release.jks"
           echo "RESONIX_KEYSTORE_PATH=$RUNNER_TEMP/resonix-release.jks" >> "$GITHUB_ENV"
 
       - name: Assemble signed release APK
@@ -68,28 +154,58 @@ jobs:
           RESONIX_KEYSTORE_PASSWORD: ${{ secrets.RESONIX_KEYSTORE_PASSWORD }}
           RESONIX_KEY_ALIAS: ${{ secrets.RESONIX_KEY_ALIAS }}
           RESONIX_KEY_PASSWORD: ${{ secrets.RESONIX_KEY_PASSWORD }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace \
+            -PappVersionName="$VERSION_NAME" -PappVersionCode="$VERSION_CODE"
 
-      - name: Verify the signature
+      - name: Verify the signature and the version
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
-          APKSIGNER=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -n 1)
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
           for apk in app/build/outputs/apk/release/*.apk; do
             echo "== $apk"
-            "$APKSIGNER" verify --verbose --print-certs "$apk"
+            "$BT/apksigner" verify --verbose --print-certs "$apk"
+            BADGING=$("$BT/aapt2" dump badging "$apk" | head -n 1)
+            echo "$BADGING"
+            echo "$BADGING" | grep -q "versionCode='$VERSION_CODE'" || { echo "::error::The APK does not have version code $VERSION_CODE"; exit 1; }
+            echo "$BADGING" | grep -q "versionName='$VERSION_NAME'" || { echo "::error::The APK does not have version name $VERSION_NAME"; exit 1; }
           done
+
+      - name: Name the APK and write its checksum
+        id: pack
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir -p dist
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" "dist/Resonix-$VERSION_NAME.apk"
+          (cd dist && sha256sum "Resonix-$VERSION_NAME.apk" > "Resonix-$VERSION_NAME.apk.sha256")
+          ls -l dist
+          echo "### SHA-256" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat "dist/Resonix-$VERSION_NAME.apk.sha256" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: resonix-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/*
           if-no-files-found: error
 
-      - name: Attach to the GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish the GitHub release
+        if: github.event_name == 'push' || inputs.publish
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/*.apk
+          tag_name: v${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: Resonix ${{ steps.version.outputs.name }}
+          body: ${{ inputs.notes }}
+          prerelease: ${{ inputs.prerelease || false }}
+          files: dist/*
           generate_release_notes: true
