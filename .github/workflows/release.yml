@@ -13,6 +13,14 @@ name: Signed Release
 #     * Release notes  optional text for the top of the release page
 #   Pushing a tag such as v0.2.0 also works: the version name is taken from the tag, the code is worked out.
 #
+# WHAT IT BUILDS: one signed APK for each processor, plus a universal one that holds all of them:
+#     Resonix-<version>-arm64-v8a.apk     most phones from the last years
+#     Resonix-<version>-armeabi-v7a.apk   older 32-bit phones
+#     Resonix-<version>-x86_64.apk        emulators, Chromebooks
+#     Resonix-<version>-universal.apk     any of them, about three times the size
+#   each with a .sha256 file. The app's own updater picks the APK for the phone by these file names (and checks the
+#   .sha256), so do not rename the files on the release page.
+#
 # ONE-TIME SETUP (Settings -> Secrets and variables -> Actions -> New repository secret):
 #   RESONIX_KEYSTORE_BASE64    the keystore file, base64-encoded (one line)
 #   RESONIX_KEYSTORE_PASSWORD  keystore password
@@ -159,7 +167,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleRelease --no-daemon --stacktrace \
-            -PappVersionName="$VERSION_NAME" -PappVersionCode="$VERSION_CODE"
+            -PappVersionName="$VERSION_NAME" -PappVersionCode="$VERSION_CODE" -PappAbiSplits=true
 
       - name: Verify the signature and the version
         env:
@@ -176,20 +184,51 @@ jobs:
             echo "$BADGING" | grep -q "versionName='$VERSION_NAME'" || { echo "::error::The APK does not have version name $VERSION_NAME"; exit 1; }
           done
 
-      - name: Name the APK and write its checksum
+      - name: Name the APKs, write their checksums and the release text
         id: pack
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
+          INPUT_NOTES: ${{ inputs.notes }}
         run: |
           mkdir -p dist
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK" "dist/Resonix-$VERSION_NAME.apk"
-          (cd dist && sha256sum "Resonix-$VERSION_NAME.apk" > "Resonix-$VERSION_NAME.apk.sha256")
+          for apk in app/build/outputs/apk/release/*.apk; do
+            base="$(basename "$apk" .apk)"      # app-arm64-v8a-release, app-universal-release, ...
+            abi="${base#app-}"
+            abi="${abi%-release}"
+            cp "$apk" "dist/Resonix-$VERSION_NAME-$abi.apk"
+          done
+          for abi in arm64-v8a armeabi-v7a x86_64 universal; do
+            if [ ! -f "dist/Resonix-$VERSION_NAME-$abi.apk" ]; then
+              echo "::error::The build did not produce the $abi APK."
+              ls -l app/build/outputs/apk/release/
+              exit 1
+            fi
+          done
+          (cd dist && for f in *.apk; do sha256sum "$f" > "$f.sha256"; done)
           ls -l dist
-          echo "### SHA-256" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          cat "dist/Resonix-$VERSION_NAME.apk.sha256" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "### APKs"
+            echo '```'
+            (cd dist && cat *.sha256)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            if [ -n "$INPUT_NOTES" ]; then
+              printf '%s\n\n' "$INPUT_NOTES"
+            fi
+            echo "### Which file?"
+            echo
+            echo "| File | For |"
+            echo "|---|---|"
+            echo "| \`Resonix-$VERSION_NAME-arm64-v8a.apk\` | most phones from the last years (try this one first) |"
+            echo "| \`Resonix-$VERSION_NAME-armeabi-v7a.apk\` | older 32-bit phones |"
+            echo "| \`Resonix-$VERSION_NAME-x86_64.apk\` | emulators, Chromebooks |"
+            echo "| \`Resonix-$VERSION_NAME-universal.apk\` | any of them, about three times the size |"
+            echo
+            echo "Already installed? Open Settings → About → Check for updates: Resonix picks the right file by itself."
+          } > release-body.md
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -205,7 +244,7 @@ jobs:
           tag_name: v${{ steps.version.outputs.name }}
           target_commitish: ${{ github.sha }}
           name: Resonix ${{ steps.version.outputs.name }}
-          body: ${{ inputs.notes }}
+          body_path: release-body.md
           prerelease: ${{ inputs.prerelease || false }}
           files: dist/*
           generate_release_notes: true
