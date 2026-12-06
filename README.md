@@ -51,7 +51,7 @@
 
 When you change nothing (no gain, bass, width or balance), the sound chain is an exact pass-through: a 16-bit file played to a 16-bit stream comes out bit-for-bit identical. The developer's host-side engine tests check this (see [`CHANGES.md`](CHANGES.md)).
 
-No accounts. No ads. No telemetry. The app does not even ask for the Internet permission. Your music is read from the folders you choose and stays on your phone.
+No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet for is whether a newer version has been released on GitHub (the in-app updater, which you can switch off). Your music is read from the folders you choose and stays on your phone.
 
 <div align="center">
   <img src="docs/banner.svg" alt="Resonix banner" width="100%" />
@@ -108,7 +108,7 @@ No accounts. No ads. No telemetry. The app does not even ask for the Internet pe
 - **Bit-perfect sample rates** — each song plays at its own rate, or the nearest rate the output accepts. Switch it off and everything goes out at the device's own rate, so the stream never reopens between songs.
 - **USB DAC bit-perfect (Android 14+)** — picks the best format the DAC offers and asks the system for a strict stream: no conversion, no resampling, no effects.
 - **Output awareness** — knows whether sound goes to a USB DAC, AUX, Bluetooth, HDMI or the speaker. Plugging a DAC in or out re-plans the song and carries on from the same position.
-- **Lyrics** — the quote button left of the Output pill opens the lyrics over the song's own blurred cover. Synced lyrics follow the song: the line being sung is big and bright and stays in view, word-synced ones light up word by word, a tap on a line plays from there, and scrolling by hand pauses the following for a few seconds. Formats: **LRC** (several times per line, `[offset:]`, the same moment given twice becomes original + translation), **ELRC** (word times as `<mm:ss.xx>`, or `[mm:ss.xx]` inside the line), **TTML** (line and word timing, two singers, background vocals — Apple Music's format) and plain text. Resonix looks for a file with the song's name next to it (`Song.ttml`, `Song.elrc`, `Song.lrc`, `Song.txt`, also `Song.en.lrc`) in the folders you added, then in the song's own tags (FLAC `LYRICS` / `UNSYNCEDLYRICS` / `SYNCEDLYRICS`, MP3 `USLT` / `SYLT` / `TXXX`, M4A `©lyr`), and uses the one that knows most about timing. Queue is the button on the right.
+- **Lyrics** — the quote button left of the Output pill opens the lyrics over the song's own blurred cover. Synced lyrics follow the song: the line being sung is big and bright and stays in view, word-synced ones are filled in smoothly as each word is sung, with a soft glow, a tap on a line plays from there, and scrolling by hand pauses the following for a few seconds. Formats: **LRC** (several times per line, `[offset:]`, the same moment given twice becomes original + translation), **ELRC** (word times as `<mm:ss.xx>`, or `[mm:ss.xx]` inside the line), **TTML** (line and word timing, two singers, background vocals — Apple Music's format) and plain text. Resonix looks for a file with the song's name next to it (`Song.ttml`, `Song.elrc`, `Song.lrc`, `Song.txt`, also `Song.en.lrc`) in the folders you added, then in the song's own tags (FLAC `LYRICS` / `UNSYNCEDLYRICS` / `SYNCEDLYRICS`, MP3 `USLT` / `SYLT` / `TXXX`, M4A `©lyr`), and uses the one that knows most about timing. Queue is the button on the right.
 - **Output button** (the pill under the transport, in both Now Playing looks) — lists the outputs that are connected right now (phone speaker, AUX, USB DAC, Bluetooth, HDMI) and sends the song to the one you tap; Resonix asks Android for that device when it opens the stream, so the song moves on the spot. The pick lasts until an output is plugged in or taken out, then Android decides again. With Direct USB on, the DAC is the first row, and picking another output steps Direct USB aside until you pick the DAC again.
 - **Audio pipeline** — under that list: a card that shows, top to bottom, the route of the song that is playing — file, decoder, sample-rate conversion, buffer, equalizer, bass shelf, stereo width, gain and balance, limiter, final rounding, output stream and device — and whether each optional stage is acting on the samples or out of the way.
 - **Output format** — Auto (32-bit float), Float, 32, 24 or 16 bit. The engine does the final rounding itself.
@@ -306,7 +306,7 @@ One APK contains the native engine for all of these:
 
 ### Permissions
 
-Resonix asks only for what it needs, and **it has no Internet permission**.
+Resonix asks only for what it needs. The Internet permission is for the in-app updater alone: one request to GitHub's `releases/latest` (and, when you tap Update, the download of the APK) — nothing about you, your phone or your music is sent.
 
 | Permission | Why |
 |---|---|
@@ -315,6 +315,8 @@ Resonix asks only for what it needs, and **it has no Internet permission**.
 | `FOREGROUND_SERVICE` · `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keep playing in the background. |
 | `WAKE_LOCK` | Keep the CPU awake while music plays with the screen off. |
 | `MODIFY_AUDIO_SETTINGS` | Bit-perfect USB mixer (Android 14+) and volume handling. |
+| `INTERNET` | The in-app updater (Settings → About → Updates): asks GitHub for the latest release and downloads its APK when you tap Update. Nothing else uses the network. |
+| `REQUEST_INSTALL_PACKAGES` | Lets Resonix hand a downloaded update to Android's installer (you confirm there). Android asks you once to allow it. |
 
 <details>
 <summary><b>Recognised audio file types</b></summary>
@@ -431,13 +433,29 @@ Everything can be done from the GitHub website or app, no computer needed:
 
 ### Signed release builds
 
-Create a keystore once and keep it safe (updates must be signed with the same key):
+**One-time setup.** Create a keystore and keep it safe (every update must be signed with the same key):
 
 ```bash
 keytool -genkeypair -v -keystore resonix-release.jks -alias resonix -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 resonix-release.jks    # the value for the first secret
 ```
 
-Locally, export `RESONIX_KEYSTORE_PATH`, `RESONIX_KEYSTORE_PASSWORD`, `RESONIX_KEY_ALIAS` and `RESONIX_KEY_PASSWORD`, then run `./gradlew :app:assembleRelease`. Without those variables the release build is left unsigned. On GitHub, add the same four values as repository secrets (`RESONIX_KEYSTORE_BASE64` holds `base64 -w0 resonix-release.jks`) and push a tag such as `v0.2.0`; the **Signed Release** workflow builds, verifies the signature and attaches the APK to the release.
+On GitHub, Settings → Secrets and variables → Actions → *New repository secret*, four times: `RESONIX_KEYSTORE_BASE64` (that base64 line), `RESONIX_KEYSTORE_PASSWORD`, `RESONIX_KEY_ALIAS`, `RESONIX_KEY_PASSWORD`. The keystore itself is never committed (`*.jks` is in `.gitignore`).
+
+**In-app updates.** Settings → About → *Updates* has *Check for updates* and *Check automatically* (once a day, when the app opens). A newer release opens a window with its notes and *Update* / *Later* / *Skip this version*; *Update* downloads the APK for the phone's processor with a progress bar, checks it, and opens Android's installer (the first time, Android asks to allow Resonix to install apps). Releases are looked up in `aravindrejidev/Resonix` (`UpdateController.REPO`); only the latest non-pre-release counts, and its tag (`v0.2.0`) is compared with the installed version name.
+
+**Making a release.** Actions → **Signed Release** → *Run workflow*, and fill in the version right there:
+
+* **Version name** — for example `0.1.0`. This is what people see in the app and on the release page.
+* **Version code** — a whole number that must be higher than the last release's. Leave it empty to have it worked out from the name (`0.2.1` → `201`).
+* **Publish** — on: the workflow creates the release `v<version name>` and attaches the APKs (below) with their SHA-256 checksums; off: it only builds, and the signed APKs are under the run's Artifacts.
+* **Pre-release** and **Release notes** are optional.
+
+**One APK per processor.** A release holds `Resonix-<version>-arm64-v8a.apk` (most phones), `-armeabi-v7a.apk` (older 32-bit phones), `-x86_64.apk` (emulators, Chromebooks) and `-universal.apk` (all three in one, about three times the size), each with a `.sha256` file. They differ only in which native libraries they carry; the version code is the same. The in-app updater picks the one for the phone by these file names, so do not rename them. (Ordinary builds — debug, local — stay one APK; the workflow switches the split on with `-PappAbiSplits=true`.)
+
+The workflow checks the secrets, builds with that version, verifies the signature and that the APK really carries the version asked for, and publishes. Pushing a tag such as `v0.2.0` does the same, taking the version name from the tag.
+
+For a build on your own machine, export `RESONIX_KEYSTORE_PATH`, `RESONIX_KEYSTORE_PASSWORD`, `RESONIX_KEY_ALIAS` and `RESONIX_KEY_PASSWORD`, then `./gradlew :app:assembleRelease -PappVersionName=0.2.0 -PappVersionCode=7`. Without the variables the release build is left unsigned; without the two `-P` options it is `0.1.0` / `1`.
 
 ### Host tests for the sound engine
 
@@ -636,7 +654,7 @@ Resonix is free software, released under the [GNU General Public License v3.0](L
 - **Sound shaping is not magic.** Bass boost, width and gain change how a recording sounds. A large boost can still sound distorted, even though the limiter prevents clipping.
 - **Measurements are the developer's own.** Figures such as the resampler's passband error come from the developer's host-side tests (see `CHANGES.md`), not from an independent lab.
 - **Devices differ.** Android audio hardware and firmware vary a lot. If something misbehaves on your phone or DAC, please report it with the model name.
-- **Privacy.** Everything happens on the device. Resonix has no Internet permission, no accounts and no telemetry, and it does not upload your music or your listening. Android's backup carries only your settings; your library list and folder access stay on the phone.
+- **Privacy.** Everything happens on the device. Resonix has no accounts and no telemetry, and it does not upload your music or your listening. Its only network use is the updater: one request to GitHub for the latest release (once a day at most, and you can switch it off in Settings → About → Updates), and the download of the new APK when you ask for it. The downloaded file is checked against the release's SHA-256, and against the installed app (same app, newer, same signing key) before Android's installer is opened. Android's backup carries only your settings; your library list and folder access stay on the phone.
 
 ---
 

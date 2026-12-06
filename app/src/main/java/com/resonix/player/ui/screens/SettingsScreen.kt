@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,8 @@ import com.resonix.player.ui.neo.NeoDivider
 import com.resonix.player.ui.neo.NeoIconBadge
 import com.resonix.player.ui.neo.NeoIconButton
 import com.resonix.player.ui.neo.NeoIcons
+import com.resonix.player.update.UpdateController
+import com.resonix.player.update.UpdateState
 import com.resonix.player.ui.neo.NeoLoader
 import com.resonix.player.ui.neo.NeoSectionLabel
 import com.resonix.player.ui.neo.NeoSegmented
@@ -641,6 +644,34 @@ private fun OutputRoute.summary(usbBitPerfectOn: Boolean): String = when (kind) 
 
 @Composable
 private fun AboutSection(versionName: String) {
+    val context = LocalContext.current
+    val update by UpdateController.state.collectAsState()
+    val autoCheck by UpdateController.autoCheck.collectAsState()
+    SettingsGroup("Updates") {
+        SettingRow(
+            icon = NeoIcons.Refresh,
+            title = "Check for updates",
+            subtitle = updateSubtitle(update, versionName),
+            onClick = {
+                UpdateController.attach(context)
+                when (update) {
+                    // Something is already on offer (or under way): show it rather than asking GitHub again.
+                    is UpdateState.Available, is UpdateState.Downloading, is UpdateState.Ready -> UpdateController.openDialog()
+                    is UpdateState.Failed -> if ((update as UpdateState.Failed).release != null) UpdateController.openDialog() else UpdateController.check(manual = true)
+                    is UpdateState.Checking -> Unit
+                    else -> UpdateController.check(manual = true)
+                }
+            },
+        )
+        SettingsDivider()
+        ToggleRow(
+            icon = NeoIcons.Info,
+            title = "Check automatically",
+            subtitle = "Once a day, when the app opens. It only asks GitHub for the latest release; nothing about you or your music is sent.",
+            checked = autoCheck,
+            onCheckedChange = { UpdateController.setAutoCheck(it) },
+        )
+    }
     SettingsGroup("Resonix") {
         SettingRow(
             icon = NeoIcons.Music,
@@ -660,6 +691,20 @@ private fun AboutSection(versionName: String) {
             subtitle = "Oboe · FFmpeg · Jetpack Compose",
         )
     }
+}
+
+/** The second line of "Check for updates": where the updater is. */
+private fun updateSubtitle(state: UpdateState, versionName: String): String = when (state) {
+    is UpdateState.Idle -> "Version $versionName · tap to check"
+    is UpdateState.Checking -> "Checking…"
+    is UpdateState.UpToDate -> "You have the latest version ($versionName)"
+    is UpdateState.Available -> "Version ${state.release.versionName} is available · tap to see"
+    is UpdateState.Downloading -> {
+        val pct = if (state.total > 0) " ${(state.bytes * 100 / state.total).toInt()}%" else ""
+        "Downloading ${state.release.versionName}…$pct"
+    }
+    is UpdateState.Ready -> "Version ${state.release.versionName} is ready to install · tap to continue"
+    is UpdateState.Failed -> state.message
 }
 
 // ───────────────────────────── building blocks ─────────────────────────────

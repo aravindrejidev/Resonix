@@ -60,6 +60,8 @@ import com.resonix.player.data.Track
 import com.resonix.player.ui.PlayerViewModel
 import com.resonix.player.ui.SettingsState
 import com.resonix.player.ui.SignalPath
+import com.resonix.player.ui.components.UpdateDialog
+import com.resonix.player.update.UpdateController
 import com.resonix.player.ui.buildOutputUi
 import com.resonix.player.ui.components.FloatingNavBar
 import com.resonix.player.ui.components.MiniPlayer
@@ -136,6 +138,19 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
     val outputRoute by viewModel.outputRoute.collectAsState()
     val outputDevices by viewModel.outputDevices.collectAsState()
     val lyricsState by viewModel.lyrics.collectAsState()
+
+    // The updater: set up once, looks for a newer release at most once a day (unless switched off in Settings).
+    val appContext = LocalContext.current
+    val updateState by UpdateController.state.collectAsState()
+    val updateDialogOpen by UpdateController.dialogOpen.collectAsState()
+    val updateWaitingForPermission by UpdateController.waitingForPermission.collectAsState()
+    val installedVersion = remember {
+        runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName }.getOrNull() ?: ""
+    }
+    LaunchedEffect(Unit) {
+        UpdateController.attach(appContext)
+        UpdateController.maybeAutoCheck()
+    }
     val preferredOutput by viewModel.preferredOutput.collectAsState()
     val usbDirectStatus by viewModel.usbDirect.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
@@ -458,6 +473,20 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
             onAddToQueue = { track -> viewModel.addToQueue(track) },
             onAddToPlaylist = { id, track -> viewModel.addToPlaylist(id, listOf(track)) },
             onCreatePlaylist = { name, track -> viewModel.createPlaylist(name, listOf(track)) },
+        )
+
+        // ── a newer Resonix on GitHub: what is new, the download, the install ──
+        UpdateDialog(
+            visible = updateDialogOpen,
+            state = updateState,
+            currentVersion = installedVersion,
+            waitingForPermission = updateWaitingForPermission,
+            onDownload = { UpdateController.download() },
+            onCancelDownload = { UpdateController.cancelDownload() },
+            onInstall = { UpdateController.install() },
+            onOpenPage = { url -> UpdateController.openReleasePage(url) },
+            onSkip = { UpdateController.skip() },
+            onClose = { UpdateController.closeDialog() },
         )
     }
 }

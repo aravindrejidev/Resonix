@@ -20,6 +20,11 @@
     <!-- Android 14 bit-perfect mixer for USB DACs (AudioManager.setPreferredMixerAttributes). -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- The in-app updater (Settings -> About -> Updates): INTERNET to ask GitHub for the latest release and
+         download its APK, REQUEST_INSTALL_PACKAGES so Android lets Resonix hand that APK to its installer. Nothing
+         else in the app uses the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Declares interest in low-latency / pro audio hardware without excluding
          devices that lack it (required="false"). Relevant to the Oboe/AAudio
          exclusive-mode engine this app is built around. -->
@@ -56,6 +61,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Lets Android's installer read the downloaded update (only the folder in update_file_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
         <!-- Only ever started by the app itself (PlaybackController, and the
              notification's own buttons), so it is not exported. -->
         <service

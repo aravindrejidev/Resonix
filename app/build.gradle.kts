@@ -6,6 +6,10 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// The processors Resonix is built for, and whether to build one APK for each (see `splits` below).
+val abis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val abiSplits = (findProperty("appAbiSplits") as String?) == "true"
+
 android {
     namespace = "com.resonix.player"
     compileSdk = 37
@@ -15,18 +19,40 @@ android {
         applicationId = "com.resonix.player"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // The release workflow passes the version it was asked for (-PappVersionName=0.2.0 -PappVersionCode=7);
+        // a plain build uses these two.
+        versionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (findProperty("appVersionName") as String?) ?: "0.1.0"
 
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
                 arguments += listOf("-DANDROID_STL=c++_shared")
+                // Which processors the native code is built for (Gradle's `splits` below must not also be
+                // given `ndk.abiFilters`, so this is where the list lives for both ways of building).
+                abiFilters += abis
             }
         }
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        // One APK holding all three, unless the release workflow asks for one APK per processor.
+        if (!abiSplits) {
+            ndk {
+                abiFilters += abis
+            }
+        }
+    }
+
+    // The release workflow passes -PappAbiSplits=true: then the build produces one APK for each processor
+    // (arm64-v8a, armeabi-v7a, x86_64; each a fraction of the size) and a universal one that holds all three.
+    // An ordinary build (debug, local) stays a single APK.
+    splits {
+        abi {
+            isEnable = abiSplits
+            if (abiSplits) {
+                reset()
+                include(*abis.toTypedArray())
+                isUniversalApk = true
+            }
         }
     }
 

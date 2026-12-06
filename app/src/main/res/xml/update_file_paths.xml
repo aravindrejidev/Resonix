@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only folder the updater shares with Android's installer: the APK it has just downloaded and checked. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

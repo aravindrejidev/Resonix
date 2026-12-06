@@ -265,3 +265,41 @@ The first pass of this round re-ordered the full-frame screen as if it were a se
 * Ogg Vorbis / Opus tags, SYLT in MPEG frames, lyrics fetched from the internet (the app has no INTERNET permission).
 * Sidecar files next to songs that come from the media library (not from a folder added in Resonix) are only found where Android still hands out the file path.
 
+---
+
+# Round 12 – a smooth, glowing lyrics fill; version inputs in the release workflow
+
+## Changed
+* **Word-synced lyrics (ELRC, TTML) no longer switch on word by word.** The line being sung is drawn dim, and on top of it the same line bright with a soft white halo, but only where the song has got to: every earlier word, and the sung part of the current word, running left to right at the speed the word is sung, with a feathered front edge (`GlowingWords`). It is done while drawing (a mask layer, then the bright text with `BlendMode.SrcIn`), from the play position, so there is no recomposition per frame; a word broken over two lines is followed character by character; between two words the front keeps moving over the space. The arithmetic (`lyrics/WordSweep.kt`) was compiled and run on its own.
+* **A line synced only as a whole** glows softly while it is sung, easing in and out together with its brightness.
+* **The position clock** the lyrics follow is now one running clock that a new report from the service only nudges (a fifth of the difference; a seek, a difference over 200 ms, is taken at once), instead of being reset by every report, which showed as small jerks.
+* The lyrics rows no longer clip their children, so a glow is never cut off at the edge of its row.
+
+## Added
+* **Signed Release workflow with the version asked for where it is started.** *Actions → Signed Release → Run workflow* now has **Version name**, **Version code** (empty = worked out from the name, `0.2.1` → `201`), **Publish**, **Pre-release** and **Release notes**. It checks the four secrets and that the keystore opens with them, builds with `-PappVersionName` / `-PappVersionCode` (new, read in `app/build.gradle.kts`; a plain build is still `0.1.0` / `1`), verifies the signature *and* that the APK carries the version asked for, names the file `Resonix-<version name>.apk`, writes its SHA-256, and (if Publish is on) creates the release `v<version name>`. A pushed tag `v*` still works and takes the name from the tag.
+* `.gitignore` now keeps `*.jks`, `*.keystore`, `*.p12` and `Resonix-secrets*` out of the repository.
+
+## Checked
+* The version step of the workflow was run in bash on ten inputs (good, with a leading `v`, with a suffix, empty code, bad name, bad code, from a tag, with spaces, leading zeros).
+* The Compose drawing code is **not compiled** here.
+
+---
+
+# Round 13 – the in-app updater; one APK per processor
+
+## Added
+* **In-app updater** (`update/`). Before this the app could not update itself (and had no Internet permission).
+  * `UpdateController` looks at `api.github.com/repos/aravindrejidev/Resonix/releases/latest` — when asked (Settings → About → Updates → *Check for updates*) and by itself at most once a day when the app opens (*Check automatically*, on by default, switch in the same place). The request carries only the app's name and version. A newer release (its tag compared with the installed version name; `1.10.0` > `1.9.0`, a release > its own pre-release) opens `UpdateDialog`: what is new, *Update* / *Later* / *Skip this version*.
+  * *Update* downloads the APK that suits the phone (`UpdateLogic.pickAsset`: the phone's `SUPPORTED_ABIS` in its own order, then `-universal.apk`, then a lone APK of any name) to the cache with a progress bar and *Cancel* / *Hide*; checks its SHA-256 against the release's `.sha256` file; checks that it is Resonix, that its version code is higher and that it is signed with the same key as the installed app (so a debug build gets a clear message instead of Android's blank refusal); then *Install* hands it to Android's installer through a `FileProvider` (`${applicationId}.updates`, only `cache/updates/`). The first time Android asks to allow Resonix to install apps; the window says so.
+  * New permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES`. README's privacy text and permissions table say so.
+  * The release JSON reader, the version comparison, the choice of APK, the checksum parsing and the downloader (redirects as GitHub does them, progress, cancel, a short download, the `.part` file, SHA-256, https only) are plain Kotlin and were compiled and run against a local server that serves a release, a redirect, a 3 MB file and its checksum.
+* **One signed APK per processor.** With `-PappAbiSplits=true` (the release workflow sets it) Gradle's ABI splits make `arm64-v8a`, `armeabi-v7a` and `x86_64` APKs and a universal one; `cmake.abiFilters` takes over the job of `ndk.abiFilters` (the two cannot both be set with splits). Ordinary builds are unchanged: one APK. The workflow names them `Resonix-<version>-<abi>.apk`, writes a `.sha256` for each, fails if one is missing, verifies every APK's signature and version, and puts a "Which file?" table in the release text.
+
+## Checked
+* The packaging step of the workflow was run in bash on four fake APKs, and with one missing.
+* The Compose / Android parts (`UpdateController`, `UpdateDialog`, the Settings rows, the Gradle splits) are **not compiled**.
+
+## Known limits
+* Updating needs the release to follow the file naming above; releases made by hand with other names fall back to the universal or a lone APK, or to *Open page*.
+* Only the latest non-pre-release is offered. There is no resume of a half download (it starts again).
+
