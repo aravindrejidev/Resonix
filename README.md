@@ -108,9 +108,8 @@ No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet
 - **Bit-perfect sample rates** — each song plays at its own rate, or the nearest rate the output accepts. Switch it off and everything goes out at the device's own rate, so the stream never reopens between songs.
 - **USB DAC bit-perfect (Android 14+)** — picks the best format the DAC offers and asks the system for a strict stream: no conversion, no resampling, no effects.
 - **Output awareness** — knows whether sound goes to a USB DAC, AUX, Bluetooth, HDMI or the speaker. Plugging a DAC in or out re-plans the song and carries on from the same position.
-- **Lyrics** — the quote button left of the Output pill opens the lyrics over the song's own blurred cover. Synced lyrics follow the song: the line being sung is big and bright and stays in view, word-synced ones are filled in smoothly as each word is sung, with a soft glow, a tap on a line plays from there, and scrolling by hand pauses the following for a few seconds. Formats: **LRC** (several times per line, `[offset:]`, the same moment given twice becomes original + translation), **ELRC** (word times as `<mm:ss.xx>`, or `[mm:ss.xx]` inside the line), **TTML** (line and word timing, two singers, background vocals — Apple Music's format) and plain text. Resonix looks for a file with the song's name next to it (`Song.ttml`, `Song.elrc`, `Song.lrc`, `Song.txt`, also `Song.en.lrc`) in the folders you added, then in the song's own tags (FLAC `LYRICS` / `UNSYNCEDLYRICS` / `SYNCEDLYRICS`, MP3 `USLT` / `SYLT` / `TXXX`, M4A `©lyr`), and uses the one that knows most about timing. Queue is the button on the right.
-- **Output button** (the pill under the transport, in both Now Playing looks) — lists the outputs that are connected right now (phone speaker, AUX, USB DAC, Bluetooth, HDMI) and sends the song to the one you tap; Resonix asks Android for that device when it opens the stream, so the song moves on the spot. The pick lasts until an output is plugged in or taken out, then Android decides again. With Direct USB on, the DAC is the first row, and picking another output steps Direct USB aside until you pick the DAC again.
-- **Audio pipeline** — under that list: a card that shows, top to bottom, the route of the song that is playing — file, decoder, sample-rate conversion, buffer, equalizer, bass shelf, stereo width, gain and balance, limiter, final rounding, output stream and device — and whether each optional stage is acting on the samples or out of the way.
+- **Output button** — the pill under the transport on Now Playing, in both looks. It lists the outputs that are connected right now (phone speaker, AUX, USB DAC, Bluetooth, HDMI) and sends the song to the one you tap: Resonix asks Android for that device when it opens the stream, so the song moves on the spot. The pick lasts until an output is plugged in or taken out, then Android decides again (if Android refuses a device, the engine falls back to Android's own choice). With Direct USB on, the DAC is the first row, and picking another output steps Direct USB aside until you pick the DAC again.
+- **Audio pipeline** — the button under that list opens a scrollable card with the route of the song that is playing, top to bottom: file, decoder, sample-rate conversion, buffer, equalizer, bass shelf, stereo width, gain and balance, limiter, final rounding, output stream and device — with the real values for this song, and whether each optional stage is acting on the samples or out of the way.
 - **Output format** — Auto (32-bit float), Float, 32, 24 or 16 bit. The engine does the final rounding itself.
 - **TPDF dither** — Off, Auto or Always. *Auto* adds it only when the signal was changed or has to be rounded down.
 - **Resampler quality** — Standard, High or Maximum.
@@ -128,7 +127,12 @@ No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet
 - **Equalizer** — a 10-band **graphic** EQ (31 Hz to 16 kHz, ±12 dB, 9 presets) and a **parametric** EQ with up to 16 bands (Peak, Low / High shelf, Low / High pass, Notch; 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20) with a live response graph and AutoEQ / Equalizer APO paste and copy. One of the two is active at a time. It runs in 64-bit in front of the rest of the chain, turns itself down for headroom so boosting cannot clip, and is skipped completely when flat.
 
 #### Playback
-- **Queue** — Play, Shuffle, Next / Previous and automatic advance; unreadable files are skipped. Open **Queue** from the three-dot menu of the Now Playing screen to see everything in play order (the song playing highlighted, played ones dimmed): tap a song to jump to it, the cross takes it out, drag the grip at the end of a row to move it, and the bin clears everything after the current song.
+- **Lyrics** — the quote button on Now Playing (left of the Output pill; the Queue button is on its right) opens the lyrics over a blurred copy of the song's own cover, with previous / play / next at the foot.
+  - *Synced lyrics* follow the song: the line being sung is big and bright and kept in view, the others dim; a tap on a line plays from there; scrolling by hand pauses the following for a few seconds.
+  - *Word-synced lyrics* (ELRC, TTML) are filled in smoothly as each word is sung: the brightness runs through the word from left to right at the speed it is sung, with a soft glow around it, instead of switching on word by word. A line synced only as a whole glows softly while it is sung.
+  - *Formats:* **LRC** (several times per line, `[offset:]`, and the same moment given twice becomes original + translation), **ELRC** (word times as `<mm:ss.xx>`, or `[mm:ss.xx]` inside the line), **TTML** (line and word timing, two singers, background vocals — the format of Apple Music's lyrics) and plain text.
+  - *Where they come from:* a file with the song's name next to it (`Song.ttml`, `Song.elrc`, `Song.lrc`, `Song.txt`, also `Song.en.lrc`) in the folders you added, then the song's own tags (FLAC `LYRICS` / `UNSYNCEDLYRICS` / `SYNCEDLYRICS`, MP3 `USLT` / `SYLT` / `TXXX`, M4A `©lyr`). If both exist, the one that knows most about timing wins. Resonix never fetches lyrics from the Internet.
+- **Queue** — Play, Shuffle, Next / Previous and automatic advance; unreadable files are skipped. Open **Queue** from the button at the bottom right of Now Playing (or its three-dot menu) to see everything in play order (the song playing highlighted, played ones dimmed): tap a song to jump to it, the cross takes it out, drag the grip at the end of a row to move it, and the bin clears everything after the current song.
 - **Song actions** — press and hold any song (Home, Search, a playlist, the queue) for **Play next**, **Add to queue** and **Add to playlist** (an existing one, or a new one made on the spot).
 - **Playlists** — the playlist icon on Home (or the menu) opens them. Create, rename and delete playlists, add songs from anywhere, remove single songs, drag songs into another order, and Play or Shuffle one. A playlist can hold the same song twice, keeps its place when a folder is rescanned (songs are referred to by their file, not by library rows), and a song whose file has gone is simply hidden until it returns. Playlists live in the app's database and are not part of Android's backup, because they point at folders this phone has been given access to.
 - **Media session & notification** — Previous, Play / Pause and Next on the lock screen, in the notification and on headset or Bluetooth buttons.
@@ -145,7 +149,8 @@ No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet
 #### Interface
 - **Neumorphic design** — raised plates, pressed-in tracks, knobs and sliders, drawn with custom components.
 - **Theme** — Light, Dark or follow the system, with five accent colours: Crimson, Kiwi, Ocean, Violet and Amber.
-- **Now Playing** — two looks with the same controls in the same order: the cover on a raised plate, or full-frame, where the cover itself is the background: the sharp cover as wide as the screen up to the top edge, and under it the same cover flipped upside down and heavily blurred, blending into its dominant colour so there is no edge anywhere. Drag the cover down to close. A title or artist too long for the screen slides sideways (it rests two seconds, moves at a steady pace, and rests again) instead of wrapping.
+- **Now Playing** — two looks with the same controls in the same order (title, artist, format chips, seek bar, volume, transport, then *lyrics · output · queue*): the cover on a raised plate, or full-frame, where the cover itself is the background. Full-frame draws the sharp cover as wide as the screen up to the top edge, and under it the same cover flipped upside down and heavily blurred, dissolving into a wash of its dominant colour, so there is no edge anywhere (it needs a screen at least 600 dp tall; shorter ones use the plate). Drag the cover down to close. A title or artist too long for the screen slides sideways (it rests two seconds, moves at a steady pace, and rests again) instead of wrapping.
+- **In-app updates** — Settings → About → *Updates*. Resonix looks on GitHub for a newer release (when you ask, and by itself once a day if you leave *Check automatically* on), shows what is new, and with one tap downloads the APK for your phone's processor, checks it and opens Android's installer. See [In-app updates](#in-app-updates).
 - **Mini player**, a floating navigation bar (Home · Tools · Settings), optional haptic ticks and edge-to-edge layout.
 
     </td>
@@ -159,7 +164,7 @@ No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet
 <a id="signal-path"></a>
 ## 🎛️ How the Signal Path Works
 
-Every sample takes the same route from the file to the hardware:
+Every sample takes the same route from the file to the hardware (for the song that is playing, **Now Playing → Output → Audio pipeline** shows it with its real values):
 
 ```mermaid
 flowchart LR
@@ -265,24 +270,27 @@ xychart-beta
 <a href="https://github.com/aravindrejidev/Resonix/releases/latest" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
 <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/aravindrejidev/Resonix" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/Obtainium-Auto_Updates-purple?style=for-the-badge&logo=android" height="40" alt="Add to Obtainium"/></a>
 
-Grab the APK from the [Releases](https://github.com/aravindrejidev/Resonix/releases) page. Android 8.0 (API 26) or newer is required.
+Grab the APK for your phone from the [Releases](https://github.com/aravindrejidev/Resonix/releases) page. Android 8.0 (API 26) or newer is required.
 
 </div>
 
+**Which file?** Every release has one APK for each kind of processor, and a universal one:
+
+| File | For |
+|---|---|
+| `Resonix-<version>-arm64-v8a.apk` | Almost every modern phone and tablet. **Try this one first.** |
+| `Resonix-<version>-armeabi-v7a.apk` | Older 32-bit ARM devices |
+| `Resonix-<version>-x86_64.apk` | Emulators and Intel / AMD Android devices |
+| `Resonix-<version>-universal.apk` | Any of them in one file, about three times the size |
+
+Each file has a `.sha256` next to it. They differ only in which native libraries they carry; the app is the same. If you are not sure which processor your phone has, take the universal one.
+
 **Other ways to get a build**
 
-- **GitHub Actions:** open **Actions → Manual Build → Run workflow**. When it finishes, download the `resonix-debug-apk` artifact.
+- **Already installed?** Open **Settings → About → Check for updates**. Resonix finds the right file for your phone by itself.
+- **Obtainium:** use the badge above. Because a release has several APKs, set Obtainium's *Filter APKs by regular expression* to `arm64-v8a` (or `armeabi-v7a`) so it always picks yours.
+- **GitHub Actions:** open **Actions → Manual Build → Run workflow**. When it finishes, download the `resonix-debug-apk` artifact. (A debug build is signed with a different key than a release, so a release cannot update over it, or the other way round: uninstall first.)
 - **From source:** see [Build from Source](#build).
-
-### Supported devices
-
-One APK contains the native engine for all of these:
-
-| ABI | Devices |
-|---|---|
-| `arm64-v8a` | Almost every modern phone and tablet |
-| `armeabi-v7a` | Older 32-bit ARM devices |
-| `x86_64` | Emulators and Intel / AMD Android devices |
 
 ### Installing
 
@@ -290,15 +298,25 @@ One APK contains the native engine for all of these:
 2. Open the downloaded APK and confirm the installation.
 3. Or, from a computer with USB debugging on:
    ```bash
-   adb install -r app-debug.apk
+   adb install -r Resonix-<version>-arm64-v8a.apk
    ```
+
+### In-app updates
+
+Resonix can update itself from the GitHub releases of this repository, so after the first install you never need to come back to this page.
+
+- **Check for updates** (Settings → About → Updates) asks GitHub for the latest release and compares its tag (`v0.2.0`) with the installed version. **Check automatically** does the same at most once a day when the app opens; switch it off there if you prefer. Only the latest non-pre-release is offered.
+- A newer version opens a window with what is new and **Update** / **Later** / **Skip this version**. A skipped version is not offered by the automatic check again (a manual check still shows it).
+- **Update** downloads the APK for your phone's processor with a progress bar (you can cancel or hide it), then checks it before anything is installed: its SHA-256 against the release's `.sha256` file, that it is Resonix, that its version code is higher, and that it is signed with the same key as the installed app. If the key differs (a debug build against a release one), you are told why instead of getting Android's silent refusal.
+- **Install** opens Android's own installer and you confirm there. The first time, Android asks you to allow Resonix to install apps (*Allow from this source*); the window tells you when it is waiting for that.
+- Only two kinds of request ever leave the app: one to `api.github.com` for the latest release, and the download of the APK you asked for. Nothing about you, your phone or your music is sent. This is the reason for the `INTERNET` and `REQUEST_INSTALL_PACKAGES` permissions below.
 
 ### Getting Started
 
 1. Open Resonix and allow access to your audio when asked (and notifications on Android 13+, so playback controls can show).
 2. On **Home**, tap **Add music folder** and pick the folder your music lives in. You can also choose **Scan device library** to include songs Android has indexed.
 3. Tap a song, or use **Play** / **Shuffle** on a folder.
-4. Open the mini player for **Now Playing**. Drag the cover down to close it, or use the ⋮ menu for full-frame artwork, keep-screen-on and sound tools.
+4. Open the mini player for **Now Playing**. Drag the cover down to close it, use the ⋮ menu for full-frame artwork, keep-screen-on and sound tools, and the row at the bottom for **lyrics**, the **output** (speaker, AUX, DAC … and the audio pipeline) and the **queue**.
 5. Open **Tools** to shape the sound, and **Settings → Audio engine** to tune the output.
 
 > [!TIP]
@@ -369,7 +387,9 @@ Settings are grouped into pages, and every row on the main list shows what is cu
 | | Volume level (while DVC is on) | 100 % |
 | | ReplayGain: Off / Track / Album | Off |
 | | Peak limiter | On |
-| **About** | Version, licence and what Resonix is built with | n/a |
+| **About** | Check for updates | n/a |
+| | Check automatically (once a day) | On |
+| | Version, licence and what Resonix is built with | n/a |
 
 **Tools** tab: Graphic EQ · Parametric EQ · Sound shaping (Preamp, Bass boost, Stereo width, Balance) · Sleep timer · Signal, which shows the real output stream, for example `AAudio · Exclusive · 96 kHz`.
 
@@ -418,6 +438,8 @@ The workflow builds FFmpeg `n9.0.1` with the NDK for Android 8.0+, as an LGPL-on
 | Workflow | Trigger | Result |
 |---|---|---|
 | **Manual Build** | Run manually | Builds the debug APK and uploads it as `resonix-debug-apk` |
+| **Signed Release** | Run manually (asks for the version name and code) or push a `v*` tag | Builds the signed APKs, one per processor plus a universal one, and publishes the release. See [Signed release builds](#signed-release-builds) |
+| **Apply uploaded changes** | A `Resonix-changes.zip` pushed to the repository root | Unpacks the zip over the project, commits, and starts **Manual Build** |
 | **Build FFmpeg (one-time, manual)** | Run manually | Cross-compiles FFmpeg for each ABI and uploads `resonix-ffmpeg-libs` |
 
 ---
@@ -426,11 +448,12 @@ The workflow builds FFmpeg `n9.0.1` with the NDK for Android 8.0+, as an LGPL-on
 
 Everything can be done from the GitHub website or app, no computer needed:
 
-1. **Apply a zip of changes:** upload `Resonix-changes.zip` to the *root* of the repository (Add file → Upload files). The **Apply uploaded changes** workflow unpacks it over the project, commits, removes the zip and starts **Manual Build**. (The workflow file `.github/workflows/apply-changes.yml` has to be in the repository first: Add file → Create new file, paste its text once.)
+1. **Apply a zip of changes:** upload `Resonix-changes.zip` to the *root* of the repository (Add file → Upload files). The **Apply uploaded changes** workflow unpacks it over the project, commits, removes the zip and starts **Manual Build**. (The workflow file `.github/workflows/apply-changes.yml` has to be in the repository first: Add file → Create new file, paste its text once.) GitHub does not let a workflow change files under `.github/workflows/`, so those files are never in the zip: edit them in the web editor (open the file → pencil icon) and commit.
 2. **Get the app:** open Actions → the finished **Manual Build** run → Artifacts → `resonix-debug-apk` (a zip containing the APK; unzip it with the phone's file manager and install the `.apk`).
 3. **If the build fails:** open the run → *Summary*. It lists only the errors; copy them into a message. The whole log is under Artifacts → `build-log`.
 4. **If a DAC misbehaves:** Settings → Audio → Copy USB report, and paste it into a message.
 
+<a id="signed-release-builds"></a>
 ### Signed release builds
 
 **One-time setup.** Create a keystore and keep it safe (every update must be signed with the same key):
@@ -472,8 +495,12 @@ flowchart TB
         SCR["Screens: Home · Now Playing<br/>Search · Tools · Settings"]
         VM["PlayerViewModel"]
         DB[("Room database<br/>tracks · scanned folders")]
+        LYR["Lyrics<br/>LRC · ELRC · TTML · tags"]
+        UPD["In-app updater<br/>GitHub releases"]
         SCR --- VM
         VM --- DB
+        VM --- LYR
+        SCR --- UPD
     end
     subgraph SVC["PlaybackService (foreground)"]
         Q["PlaybackQueueManager"]
@@ -498,11 +525,13 @@ flowchart TB
 | `app/src/main/cpp/` | The sound engine: `AudioEngine`, `AudioDecoder` (FFmpeg), `TrackProber`, and the header-only `Dsp.h`, `Eq.h`, `Limiter.h`, `Quantizer.h` and `RingBuffer.h`, the Direct USB output driver (`UsbAudio`, `UsbDirect`, `UsbStreamer`, `UsbfsTransport`: descriptor parsing and format choice, setting a DAC up and handing it back, the isochronous streaming thread with feedback handling, the usbfs transport), plus the JNI bridge in `native-lib.cpp` |
 | `app/src/main/cpp/ffmpeg/` | FFmpeg headers and prebuilt shared libraries for each ABI |
 | `audio/` | Kotlin side of the engine: `NativeAudioEngine` (JNI wrapper), track probing, codec and quality naming |
-| `playback/` | `PlaybackService`, queue manager, audio focus, output routing and planning, Direct volume control, USB bit-perfect, and the `AudioTrack` fallback driver |
+| `playback/` | `PlaybackService`, queue manager, audio focus, output routing (the list of outputs and the one picked) and planning, Direct volume control, USB bit-perfect, and the `AudioTrack` fallback driver |
 | `data/` | Room database, the folder (SAF) and MediaStore scanners, and the metadata fallback |
-| `ui/` | Compose screens, the `neo/` neumorphic design system, theme, settings store, cover-art loading and colour extraction |
+| `ui/` | Compose screens, the `neo/` neumorphic design system, theme, settings store, cover-art loading and colour extraction, the Now Playing overlays (lyrics page, output panel, audio pipeline card, the cover backdrop, the sliding title) and the update window |
+| `lyrics/` | Lyrics: the LRC / ELRC / TTML / plain-text parser (with its own small XML reader), the readers for lyrics inside FLAC, MP3 and M4A tags, the word-by-word sweep arithmetic, and the loader that finds the lyrics of a song |
+| `update/` | The in-app updater: reading GitHub's release answer, comparing versions, choosing the APK for the phone's processor, the downloader (redirects, progress, SHA-256), and the controller that checks, downloads, verifies and hands the file to Android's installer |
 | `util/` | Small app-wide helpers such as toast messages |
-| `.github/workflows/` | The manual build and FFmpeg workflows |
+| `.github/workflows/` | The manual build, signed release, apply-changes and FFmpeg workflows |
 
 ### Engine rules
 
@@ -546,9 +575,9 @@ These keep the audio thread glitch-free, and any change to the engine should res
 
 ```mermaid
 pie showData title What Resonix is made of (non-blank lines of code)
-    "Kotlin (app and interface)" : 13138
+    "Kotlin (app and interface)" : 17072
     "C++ (sound engine)" : 5314
-    "Build scripts and CI" : 507
+    "Build scripts and CI" : 865
 ```
 
 </div>
@@ -563,20 +592,29 @@ pie showData title What Resonix is made of (non-blank lines of code)
 - [x] ReplayGain (track, album and Opus R128), peak limiter, preamp, bass boost, stereo width and balance
 - [x] Sample-accurate seeking and a media session with a proper notification
 - [x] Sleep timer that survives closing the app
-- [x] Full-frame Now Playing with cover-tinted background, themes and accent colours
+- [x] Full-frame Now Playing: the sharp cover up to the top edge, dissolving into its own flipped and blurred copy and its dominant colour; themes and accent colours
 - [x] Equalizer engine: 10-band graphic and 16-band parametric, 64-bit biquads with automatic headroom
 - [x] Queue view (jump, remove, clear, drag to reorder) and playlists (database version 4, migration 3 → 4; drag to reorder)
 - [x] Direct USB: the DAC's own volume control (UAC Feature Unit), a copyable USB report for debugging without adb
 - [x] Phone-friendly workflows: apply an uploaded zip, a build summary that lists only the errors
+- [x] New logo (app icon, README and banner)
+- [x] Output button: pick where the sound goes (speaker, AUX, USB DAC, Bluetooth, HDMI) from Now Playing, and an Audio pipeline card with the real route of the song
+- [x] Lyrics: LRC, ELRC and TTML (word by word, smooth glowing fill), from files next to the song or from its tags, tap a line to seek
+- [x] Titles and artists that are too long slide sideways instead of wrapping
+- [x] In-app updater: checks GitHub releases, picks the APK for the phone's processor, verifies it and opens the installer
 - [x] Gapless playback: sample-exact hand-over between songs, ReplayGain switched on the boundary sample
 - [x] The engine checks the real device rate and converts itself instead of letting Android's mixer resample (Android 14+ verified, older versions for the built-in outputs)
-- [x] A release workflow that publishes signed APKs (`.github/workflows/release.yml`)
+- [x] A release workflow that publishes signed APKs: the version name and code are typed in where the build is started, one APK per processor plus a universal one, checksums, and a check that each APK really carries the version asked for (`.github/workflows/release.yml`)
 - [x] Direct USB output: UAC1 / UAC2 PCM straight to a USB DAC with feedback-endpoint clocking, no AudioFlinger (experimental)
 - [x] Ring buffer indices are 64-bit on every ABI (a 32-bit index wrapped after about 3 hours of 192 kHz on armeabi-v7a)
 - [x] Room schema export and a migration path (version 3 is the baseline, see `data/Migrations.kt`); the library is no longer wiped on a schema change
 - [x] Settings-only backup rules: the library database and folder grants are not restored onto another phone
 
 **Ideas**
+
+- Lyrics from Ogg Vorbis / Opus tags, and an option to fetch missing lyrics online (today Resonix never uses the network for anything but updates)
+- Resuming a half-finished update download
+- Remembering the picked output between sessions
 
 Have an idea? Open an [issue](https://github.com/aravindrejidev/Resonix/issues) and tell us.
 
