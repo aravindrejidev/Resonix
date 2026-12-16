@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,20 +40,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.resonix.player.lyrics.LyricLine
@@ -66,6 +69,7 @@ import com.resonix.player.ui.neo.NeoIcons
 import com.resonix.player.ui.rememberAlbumArt
 import com.resonix.player.ui.theme.LocalNeoColors
 import com.resonix.player.ui.theme.NeoType
+import kotlin.math.abs
 
 /** After the person has scrolled the lyrics themselves, they are left where they are this long before following the song again. */
 private const val FOLLOW_PAUSE_MS = 3500L
@@ -238,18 +242,37 @@ private fun LyricsMessage(message: String, hint: String?) {
 
 // ───────────────────────────── the lines ─────────────────────────────
 
-/** The play position, moved on every frame in between the service's updates, so word by word lyrics do not step. */
+/**
+ * The play position, moved on every frame in between the service's updates, so the fill runs smoothly instead of
+ * stepping each time a new position arrives. A new report only nudges the running clock (a fifth of the difference), so
+ * the small differences between two clocks never show as jerks; a big difference (a seek) puts it right at once.
+ */
 @Composable
 private fun rememberSmoothPosition(positionMs: Long, isPlaying: Boolean, active: Boolean): State<Long> {
     val smooth = remember { mutableLongStateOf(positionMs) }
+    val reported = rememberUpdatedState(positionMs)
+
+    // Paused, or nothing to animate: just what the service says.
     LaunchedEffect(positionMs, isPlaying, active) {
-        smooth.longValue = positionMs
-        if (isPlaying && active) {
-            val start = withFrameNanos { it }
-            while (true) {
-                val now = withFrameNanos { it }
-                smooth.longValue = positionMs + (now - start) / 1_000_000L
+        if (!(isPlaying && active)) smooth.longValue = positionMs
+    }
+    // Playing: a clock of our own, one frame at a time.
+    LaunchedEffect(isPlaying, active) {
+        if (!(isPlaying && active)) return@LaunchedEffect
+        var anchorPos = reported.value.toDouble()
+        var anchorNanos = withFrameNanos { it }
+        var lastReported = reported.value
+        while (true) {
+            val now = withFrameNanos { it }
+            val r = reported.value
+            if (r != lastReported) {
+                lastReported = r
+                val predicted = anchorPos + (now - anchorNanos) / 1_000_000.0
+                val error = r - predicted
+                anchorPos = if (abs(error) > 200.0) r.toDouble() else predicted + error * 0.2
+                anchorNanos = now
             }
+            smooth.longValue = (anchorPos + (now - anchorNanos) / 1_000_000.0).toLong()
         }
     }
     return smooth
@@ -259,6 +282,8 @@ private fun rememberSmoothPosition(positionMs: Long, isPlaying: Boolean, active:
 private fun LyricsList(lyrics: Lyrics, positionMs: Long, isPlaying: Boolean, onSeek: (Long) -> Unit) {
     val position = rememberSmoothPosition(positionMs, isPlaying, active = lyrics.synced)
     val currentIndex by remember(lyrics) { derivedStateOf { lyrics.lineIndexAt(position.value) } }
+    // A duet (two singers): each side keeps a margin on the other side, so left and right read as two voices.
+    val duet = remember(lyrics) { lyrics.lines.any { it.voice == 1 } }
     val listState = rememberLazyListState()
 
     // Following the song, unless the person is scrolling it themselves.
@@ -286,7 +311,22 @@ private fun LyricsList(lyrics: Lyrics, positionMs: Long, isPlaying: Boolean, onS
         val bottomPad = maxHeight * 0.60f
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                // The lines fade out at the top and the bottom edge instead of being cut off.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.07f to Color.Black,
+                            0.80f to Color.Black,
+                            1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
             contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = topPad, bottom = bottomPad),
         ) {
             itemsIndexed(lyrics.lines) { index, line ->
@@ -294,6 +334,7 @@ private fun LyricsList(lyrics: Lyrics, positionMs: Long, isPlaying: Boolean, onS
                     line = line,
                     synced = lyrics.synced,
                     current = index == currentIndex,
+                    duet = duet,
                     position = position,
                     onClick = {
                         lastTouchAt = 0L
@@ -307,11 +348,17 @@ private fun LyricsList(lyrics: Lyrics, positionMs: Long, isPlaying: Boolean, onS
 
 private val LineStyle = NeoType.title.copy(fontSize = 26.sp, lineHeight = 35.sp)
 
+/** Background vocals, written in brackets — "(ooh)" — are set smaller, the way lyric pages usually do. */
+private val BackgroundStyle = NeoType.title.copy(fontSize = 19.sp, lineHeight = 26.sp)
+
+private fun isBackgroundVocal(text: String): Boolean = text.length > 2 && text.startsWith("(") && text.endsWith(")")
+
 @Composable
 private fun LyricRow(
     line: LyricLine,
     synced: Boolean,
     current: Boolean,
+    duet: Boolean,
     position: State<Long>,
     onClick: () -> Unit,
 ) {
@@ -325,8 +372,19 @@ private fun LyricRow(
         animationSpec = tween(300),
         label = "lyricScale",
     )
-    val align = if (line.voice == 1) TextAlign.End else TextAlign.Start
-    val origin = TransformOrigin(if (line.voice == 1) 1f else 0f, 0.5f)
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (synced && current) 1f else 0f,
+        animationSpec = tween(450),
+        label = "lyricGlow",
+    )
+    val glowRadius = with(LocalDensity.current) { 14.dp.toPx() }
+
+    // The second singer of a duet is on the right, the first on the left.
+    val right = line.voice == 1
+    val align = if (right) TextAlign.End else TextAlign.Start
+    val origin = TransformOrigin(if (right) 1f else 0f, 0.5f)
+    val style = if (isBackgroundVocal(line.text)) BackgroundStyle else LineStyle
+    val inset = if (duet) 44.dp else 0.dp
 
     Column(
         modifier = Modifier
@@ -336,15 +394,19 @@ private fun LyricRow(
                 scaleY = scale
                 transformOrigin = origin
             }
-            .clip(RoundedCornerShape(14.dp))
             .clickable(
                 enabled = synced,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(vertical = 9.dp),
-        horizontalAlignment = if (line.voice == 1) Alignment.End else Alignment.Start,
+            .padding(
+                start = if (right) inset else 0.dp,
+                end = if (right) 0.dp else inset,
+                top = 9.dp,
+                bottom = 9.dp,
+            ),
+        horizontalAlignment = if (right) Alignment.End else Alignment.Start,
     ) {
         if (line.text.isEmpty()) {
             // A pause between lines: nothing to read, a small note while it lasts.
@@ -354,12 +416,17 @@ private fun LyricRow(
                 Spacer(Modifier.height(18.dp))
             }
         } else if (current && line.words.isNotEmpty()) {
-            WordByWord(line = line, position = position, align = align)
+            GlowingWords(line = line, position = position, style = style, textAlign = align)
         } else {
             Text(
                 text = line.text,
                 color = Color.White.copy(alpha = alpha),
-                style = LineStyle,
+                // A line synced only as a whole glows softly while it is sung, easing in and out with its brightness.
+                style = if (glowAlpha > 0.01f) {
+                    style.copy(shadow = Shadow(Color.White.copy(alpha = 0.6f * glowAlpha), Offset.Zero, glowRadius))
+                } else {
+                    style
+                },
                 textAlign = align,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -376,17 +443,4 @@ private fun LyricRow(
             )
         }
     }
-}
-
-/** The line being sung, word by word: the words already reached are bright, the ones still to come dim. */
-@Composable
-private fun WordByWord(line: LyricLine, position: State<Long>, align: TextAlign) {
-    val now = position.value   // read here, so only this line is redrawn on every frame
-    val text = buildAnnotatedString {
-        for (word in line.words) {
-            val color = if (now >= word.startMs) Color.White else Color.White.copy(alpha = DIM)
-            withStyle(SpanStyle(color = color)) { append(word.text) }
-        }
-    }
-    Text(text = text, style = LineStyle, textAlign = align, modifier = Modifier.fillMaxWidth())
 }

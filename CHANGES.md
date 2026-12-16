@@ -303,3 +303,20 @@ The first pass of this round re-ordered the full-frame screen as if it were a se
 * Updating needs the release to follow the file naming above; releases made by hand with other names fall back to the universal or a lone APK, or to *Open page*.
 * Only the latest non-pre-release is offered. There is no resume of a half download (it starts again).
 
+---
+
+# Round 14 – a better lyrics page: singers on two sides, a smoother glowing fill
+
+(This round also contains the files of the Round 12 glow, `lyrics/WordSweep.kt` and `ui/components/GlowingWords.kt`, which had not reached the repository: the page was still switching words on one by one.)
+
+## Changed
+* **Singer labels are not shown any more, and they place the lines.** An LRC line written `v1:text` or `V2：text` has its label taken off (also when it is the first word of an ELRC line). `v1` is the first singer and is on the left, `v2` the second and is on the right, `v3` the first again, and so on; a line with no label is the first singer's; if the labels name only one singer there is no duet and everything stays on the left. In a duet each side also keeps a margin on the other side, so the two voices read as two columns. TTML already did this through its `agent`s.
+* **Background vocals** written in brackets, `(ooh)`, are set smaller.
+* **The lines fade out at the top and bottom edge** of the page instead of being cut off, and the wash over the blurred cover is a little lighter so the cover's colours show.
+* **The fill of word-synced lyrics is redrawn** (`GlowingWords`). The line is drawn dim; over it the same line is drawn bright through a **vertical soft mask**, a ramp of about 32 dp whose edge glides from left to right through each word at the speed the word is sung, from the first letter to the last, across the spaces, and from one wrapped line to the next. A faint white glow stays on what has been sung; a stronger halo travels with the edge, trails off behind it and dies away when the line is done. The edge itself is smoothed (it follows the singing a few tens of milliseconds behind, so a change of speed from one word to the next never shows as a step, and it never runs backwards by a little), and the play position it follows is one running clock that each new report only nudges. Each visual line is drawn on its own, so a glow is cut off by nothing and never lights the line above or below.
+* **A line synced only as a whole** (plain LRC) glows softly while it is sung.
+
+## Checked
+* The label handling was compiled and run on the lines of the reported file (every line `v1:`), on a real duet, on ELRC with the label as its own word and as part of the first one, on translations with labels, and on text that only looks like a label (`very nice`, `v:no number`, `v1 means one`).
+* The arithmetic of the fill (`WordSweep.coordinate`) was run on word times with and without gaps: it moves without jumps. The drawing code is **not compiled** here.
+

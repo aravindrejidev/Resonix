@@ -178,7 +178,7 @@ fun CoverBackdrop(
                 .fillMaxSize()
                 .drawBehind {
                     if (blurOnly) {
-                        drawRect(deep.copy(alpha = (0.52f + extraWash).coerceAtMost(0.92f)))
+                        drawRect(deep.copy(alpha = (0.44f + extraWash).coerceAtMost(0.90f)))
                         return@drawBehind
                     }
                     val h = size.height

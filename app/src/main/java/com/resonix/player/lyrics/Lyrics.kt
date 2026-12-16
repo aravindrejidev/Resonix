@@ -110,7 +110,44 @@ object LyricsParser {
     /** A word tag inside a line: `<mm:ss.xx>` or `[mm:ss.xx]`. */
     private val WORD_TAG = Regex("""<(\d{1,3}:\d{1,2}(?::\d{1,2})?(?:[.,]\d{1,3})?)>|\[(\d{1,3}:\d{1,2}(?::\d{1,2})?(?:[.,]\d{1,3})?)]""")
 
-    private class Entry(val startMs: Long, val text: String, val words: List<LyricWord>, val endHintMs: Long)
+    private class Entry(
+        val startMs: Long,
+        val text: String,
+        val words: List<LyricWord>,
+        val endHintMs: Long,
+        /** The N of a `vN:` label in front of the line, if it had one. */
+        val voiceNumber: Int?,
+    )
+
+    /** A singer's label in front of a line, as some LRC files write it: `v1:`, `V2:` (also with a full-width colon). */
+    private val VOICE_LABEL = Regex("""^\s*[vV](\d{1,4})\s*[:：]\s*""")
+
+    /** Takes the first [count] characters off the front of [words] (a word that is used up goes). */
+    private fun dropLeadingChars(words: MutableList<LyricWord>, count: Int) {
+        var left = count
+        while (left > 0 && words.isNotEmpty()) {
+            val w = words[0]
+            if (w.text.length <= left) {
+                left -= w.text.length
+                words.removeAt(0)
+            } else {
+                words[0] = w.copy(text = w.text.substring(left))
+                left = 0
+            }
+        }
+    }
+
+    /**
+     * Which side each line is on. `v1:` is the first singer (left), `v2:` the second (right), `v3:` the first again, and
+     * so on. A line with no label is the first singer's. If the labels name only one singer there is no duet to show,
+     * so everything stays on the left.
+     */
+    private fun resolveVoices(numbers: List<Int?>): List<Int> {
+        fun side(n: Int) = if (n % 2 == 1) 0 else 1
+        val sides = numbers.filterNotNull().map { side(it) }.toSet()
+        if (sides.size < 2) return numbers.map { 0 }
+        return numbers.map { if (it == null) 0 else side(it) }
+    }
 
     private fun parseLrc(text: String, source: String): Lyrics? {
         var offsetMs = 0L
@@ -178,10 +215,27 @@ object LyricsParser {
                 plain = words.joinToString("") { it.text }.trim()
             }
 
+            // A "v1:" / "v2:" label in front of the line says who sings it: it is not part of the words.
+            var voiceNumber: Int? = null
+            if (words.isNotEmpty()) {
+                val m = VOICE_LABEL.find(words.joinToString("") { it.text })
+                if (m != null) {
+                    voiceNumber = m.groupValues[1].toIntOrNull()
+                    dropLeadingChars(words, m.range.last + 1)
+                    plain = words.joinToString("") { it.text }.trim()
+                }
+            } else {
+                val m = VOICE_LABEL.find(plain)
+                if (m != null) {
+                    voiceNumber = m.groupValues[1].toIntOrNull()
+                    plain = plain.substring(m.range.last + 1).trim()
+                }
+            }
+
             for (start in starts) {
                 val shift = start - first
                 val shifted = if (shift == 0L) words else words.map { it.copy(startMs = it.startMs + shift, endMs = it.endMs + shift) }
-                entries.add(Entry(start, plain, shifted, if (endHint >= 0) endHint + shift else -1L))
+                entries.add(Entry(start, plain, shifted, if (endHint >= 0) endHint + shift else -1L, voiceNumber))
             }
         }
         if (entries.isEmpty()) return null
@@ -189,6 +243,7 @@ object LyricsParser {
         // In time order; the same moment given twice (original + translation) becomes one line with a second text.
         val sorted = entries.sortedBy { it.startMs }
         val merged = ArrayList<LyricLine>()
+        val mergedVoices = ArrayList<Int?>()
         var i = 0
         while (i < sorted.size) {
             val at = sorted[i].startMs
@@ -198,16 +253,18 @@ object LyricsParser {
             val main = group.firstOrNull { it.text.isNotEmpty() } ?: group[0]
             val others = group.filter { it !== main && it.text.isNotEmpty() }.map { it.text }
             merged.add(LyricLine(at, at, main.text, main.words, others))
+            mergedVoices.add(main.voiceNumber)
             i = j
         }
 
         // Each line lasts until the next one starts; a last line lasts as long as its words, or a few seconds.
+        val voices = resolveVoices(mergedVoices)
         val lines = ArrayList<LyricLine>(merged.size)
         for ((k, line) in merged.withIndex()) {
             val next = merged.getOrNull(k + 1)?.startMs
             val own = line.words.lastOrNull()?.endMs ?: 0L
             val end = next ?: maxOf(own, line.startMs + 5000L)
-            lines.add(line.copy(endMs = maxOf(end, line.startMs)))
+            lines.add(line.copy(endMs = maxOf(end, line.startMs), voice = voices[k]))
         }
 
         // The header's [offset:]: positive means the lyrics should come earlier.
