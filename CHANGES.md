@@ -340,6 +340,9 @@ The first pass of this round re-ordered the full-frame screen as if it were a se
 * The native tag prober also reads the track and disc number.
 * "Queue" is gone from the Now Playing ⋮ menu; the Queue button stays.
 
+## Version
+* 1.0.1: the README no longer says beta, and builds made without a version (debug, local) call themselves 1.0.1.
+
 ## Not included
 * Sorting by rating, play count, time last played and shuffle order: Resonix does not record ratings or plays yet.
 

@@ -16,8 +16,8 @@
 <br/>
 
 <p align="center">
-  <img alt="Status" src="https://img.shields.io/badge/STATUS-BETA-ff5a64?style=for-the-badge&labelColor=22252c" />
-  <img alt="Version" src="https://img.shields.io/badge/VERSION-0.1.0-ffb547?style=for-the-badge&labelColor=22252c" />
+  <img alt="Status" src="https://img.shields.io/badge/STATUS-STABLE-39ff88?style=for-the-badge&labelColor=22252c" />
+  <img alt="Version" src="https://img.shields.io/badge/VERSION-1.0.1-ffb547?style=for-the-badge&labelColor=22252c" />
   <a href="https://github.com/aravindrejidev/Resonix/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/aravindrejidev/Resonix?style=for-the-badge&label=STARS&labelColor=22252c&color=ffb74d&logo=github&logoColor=ffb74d" /></a>
   <a href="https://github.com/aravindrejidev/Resonix/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/LICENSE-GPL--3.0-cfd3da?style=for-the-badge&labelColor=22252c" /></a>
   <a href="https://github.com/aravindrejidev/Resonix/commits"><img alt="Last commit" src="https://img.shields.io/github/last-commit/aravindrejidev/Resonix?style=for-the-badge&label=LAST%20COMMIT&labelColor=22252c&color=4da3ff" /></a>
@@ -40,7 +40,7 @@
 </div>
 
 > [!NOTE]
-> Resonix is in **beta (v0.1.0)**. The playback engine, output planning, equalizer (graphic and parametric) and sound-shaping tools are all working. What "bit-perfect" can mean depends on your phone and where the sound goes; see the [Disclaimer](#disclaimer).
+> Resonix is at **version 1.0.1**. The playback engine, output planning, equalizer (graphic and parametric) and sound-shaping tools are all working. What "bit-perfect" can mean depends on your phone and where the sound goes; see the [Disclaimer](#disclaimer).
 
 ---
 
@@ -470,7 +470,7 @@ On GitHub, Settings → Secrets and variables → Actions → *New repository se
 
 **Making a release.** Actions → **Signed Release** → *Run workflow*, and fill in the version right there:
 
-* **Version name** — for example `0.1.0`. This is what people see in the app and on the release page.
+* **Version name** — for example `1.0.1`. This is what people see in the app and on the release page.
 * **Version code** — a whole number that must be higher than the last release's. Leave it empty to have it worked out from the name (`0.2.1` → `201`).
 * **Publish** — on: the workflow creates the release `v<version name>` and attaches the APKs (below) with their SHA-256 checksums; off: it only builds, and the signed APKs are under the run's Artifacts.
 * **Pre-release** and **Release notes** are optional.
@@ -479,7 +479,7 @@ On GitHub, Settings → Secrets and variables → Actions → *New repository se
 
 The workflow checks the secrets, builds with that version, verifies the signature and that the APK really carries the version asked for, and publishes. Pushing a tag such as `v0.2.0` does the same, taking the version name from the tag.
 
-For a build on your own machine, export `RESONIX_KEYSTORE_PATH`, `RESONIX_KEYSTORE_PASSWORD`, `RESONIX_KEY_ALIAS` and `RESONIX_KEY_PASSWORD`, then `./gradlew :app:assembleRelease -PappVersionName=0.2.0 -PappVersionCode=7`. Without the variables the release build is left unsigned; without the two `-P` options it is `0.1.0` / `1`.
+For a build on your own machine, export `RESONIX_KEYSTORE_PATH`, `RESONIX_KEYSTORE_PASSWORD`, `RESONIX_KEY_ALIAS` and `RESONIX_KEY_PASSWORD`, then `./gradlew :app:assembleRelease -PappVersionName=1.0.2 -PappVersionCode=10002`. Without the variables the release build is left unsigned; without the two `-P` options it is `1.0.1` / `1`.
 
 ### Host tests for the sound engine
 
@@ -688,7 +688,7 @@ Contributions are welcome, whether it's a bug fix, a new feature, or better word
 Resonix is free software, released under the [GNU General Public License v3.0](LICENSE). It links FFmpeg, built as an LGPL-only version (no GPL parts), which is distributed under the LGPL. Oboe is distributed under the Apache License 2.0.
 
 ### Disclaimer
-- **Beta software.** Resonix is at version 0.1.0. Expect rough edges, and please report them.
+- **Bugs can happen.** If something does not work as it should, please report it.
 - **Bit-perfect has limits.** The engine can keep the signal untouched up to the point where it leaves the app. After that it depends on Android and your hardware. USB DAC bit-perfect needs Android 14 or newer and a DAC that offers a suitable format. Sound sent over Bluetooth or the built-in speaker is processed by the system or the radio link and cannot be bit-perfect.
 - **Sound shaping is not magic.** Bass boost, width and gain change how a recording sounds. A large boost can still sound distorted, even though the limiter prevents clipping.
 - **Measurements are the developer's own.** Figures such as the resampler's passband error come from the developer's host-side tests (see `CHANGES.md`), not from an independent lab.

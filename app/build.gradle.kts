@@ -22,7 +22,7 @@ android {
         // The release workflow passes the version it was asked for (-PappVersionName=0.2.0 -PappVersionCode=7);
         // a plain build uses these two.
         versionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (findProperty("appVersionName") as String?) ?: "0.1.0"
+        versionName = (findProperty("appVersionName") as String?) ?: "1.0.1"
 
         externalNativeBuild {
             cmake {
