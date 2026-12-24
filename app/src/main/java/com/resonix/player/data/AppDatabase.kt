@@ -17,7 +17,7 @@ import androidx.room.RoomDatabase
  */
 @Database(
     entities = [Track::class, ScannedFolder::class, Playlist::class, PlaylistEntry::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

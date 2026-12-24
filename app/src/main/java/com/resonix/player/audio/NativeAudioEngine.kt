@@ -21,7 +21,10 @@ data class AudioTrackInfo(
     val year: Int = 0,
     val trackGainDb: Double = 0.0,
     val trackPeakLinear: Double = 1.0,
-    val albumGainDb: Double = 0.0
+    val albumGainDb: Double = 0.0,
+    /** From the file's tags (0 = none). Only the library scan reads them; the playing engine does not. */
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
 )
 
 /**

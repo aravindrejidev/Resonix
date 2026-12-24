@@ -8,10 +8,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *
  * Write the SQL by hand against the exported schema JSON (`app/schemas/`), not by copying what Room
  * generates, and keep column definitions identical to the entity so Room's schema validation passes.
- * Example, for a new nullable column on `tracks` (database version 5):
+ * Example, for a new nullable column on `tracks` (database version 6):
  *
  * ```
- * private val MIGRATION_4_5 = object : Migration(4, 5) {
+ * private val MIGRATION_5_6 = object : Migration(5, 6) {
  *     override fun migrate(db: SupportSQLiteDatabase) {
  *         db.execSQL("ALTER TABLE tracks ADD COLUMN genre TEXT")
  *     }
@@ -42,5 +42,27 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_3_4)
+    /**
+     * 4 -> 5: the data the extra sort orders and the quick rescan need — track / disc number, file
+     * name and path, the time a song was first seen, and the file's size. Six new columns on
+     * `tracks`; nothing is removed. The defaults only fill the rows that already exist (the entity
+     * has no default of its own, which Room accepts). The first start after the update scans every
+     * folder once (SCANNER_VERSION in PlayerViewModel) and fills the real values in.
+     *
+     * `addedToLibrarySec` starts out as the file's own date, so "Date added to library" is already
+     * in a sensible order before that scan has run.
+     */
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `tracks` ADD COLUMN `trackNumber` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `tracks` ADD COLUMN `discNumber` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `tracks` ADD COLUMN `fileName` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `tracks` ADD COLUMN `filePath` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `tracks` ADD COLUMN `addedToLibrarySec` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `tracks` ADD COLUMN `fileSize` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE `tracks` SET `addedToLibrarySec` = `dateAddedSec`")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_3_4, MIGRATION_4_5)
 }

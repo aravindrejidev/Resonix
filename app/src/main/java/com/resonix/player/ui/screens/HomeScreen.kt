@@ -1,5 +1,6 @@
 package com.resonix.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,8 +38,10 @@ import com.resonix.player.data.ScannedFolder
 import com.resonix.player.data.Track
 import com.resonix.player.ui.SettingsState
 import com.resonix.player.ui.SortKey
+import com.resonix.player.ui.sortTracks
 import com.resonix.player.ui.components.FolderRow
 import com.resonix.player.ui.components.HomeMenu
+import com.resonix.player.ui.components.SortDialog
 import com.resonix.player.ui.components.TrackRow
 import com.resonix.player.ui.neo.NeoChip
 import com.resonix.player.ui.neo.NeoIconBadge
@@ -91,16 +94,6 @@ private fun browse(tracks: List<Track>, path: String): BrowseResult {
     return BrowseResult(folders, here, total, duration)
 }
 
-private fun sortTracks(list: List<Track>, key: SortKey, ascending: Boolean): List<Track> {
-    val comparator: Comparator<Track> = when (key) {
-        SortKey.TITLE -> compareBy { it.title.lowercase() }
-        SortKey.ARTIST -> compareBy<Track> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
-        SortKey.DATE_ADDED -> compareBy { it.dateAddedSec }
-        SortKey.DURATION -> compareBy { it.durationMs }
-    }
-    return if (ascending) list.sortedWith(comparator) else list.sortedWith(comparator.reversed())
-}
-
 /**
  * Home: the songs of your main folder, browsable folder by folder.
  *
@@ -126,6 +119,7 @@ fun HomeScreen(
     onAddFolder: () -> Unit,
     onScanDevice: () -> Unit,
     onRescanFolder: (rootUri: String) -> Unit,
+    onRemoveFolder: (rootUri: String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onSortChange: (SortKey, Boolean) -> Unit,
@@ -138,6 +132,8 @@ fun HomeScreen(
 ) {
     val neo = LocalNeoColors.current
     var menuOpen by remember { mutableStateOf(false) }
+    var sortOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = sortOpen) { sortOpen = false }
 
     val sources = remember(folders, tracks) {
         buildList {
@@ -299,12 +295,21 @@ fun HomeScreen(
             onAddFolder = onAddFolder,
             onScanDevice = onScanDevice,
             onRescan = { if (activeKey != null) onRescanFolder(activeKey) },
-            onSortKey = { onSortChange(it, settings.sortAscending) },
-            onToggleDirection = { onSortChange(settings.sortKey, !settings.sortAscending) },
+            onRemoveFolder = { if (activeKey != null) onRemoveFolder(activeKey) },
+            onOpenSort = { sortOpen = true },
             onToggleBadges = onToggleBadges,
             onToggleArt = onToggleArt,
             onOpenSettings = onOpenSettings,
             onOpenPlaylists = onOpenPlaylists,
+        )
+
+        SortDialog(
+            visible = sortOpen,
+            sortKey = settings.sortKey,
+            ascending = settings.sortAscending,
+            bottomInset = bottomInset,
+            onSortChange = onSortChange,
+            onDismiss = { sortOpen = false },
         )
     }
 }

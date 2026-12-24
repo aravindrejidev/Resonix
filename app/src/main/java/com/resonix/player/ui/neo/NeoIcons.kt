@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Brightness7
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
@@ -114,6 +115,7 @@ object NeoIcons {
     val Surround: ImageVector get() = Icons.Rounded.SurroundSound
     val Bolt: ImageVector get() = Icons.Rounded.FlashOn
     val Lock: ImageVector get() = Icons.Rounded.Lock
+    val LockOpen: ImageVector get() = Icons.Rounded.LockOpen
     val Shield: ImageVector get() = Icons.Rounded.Security
     val Speed: ImageVector get() = Icons.Rounded.Speed
     val Add: ImageVector get() = Icons.Rounded.Add

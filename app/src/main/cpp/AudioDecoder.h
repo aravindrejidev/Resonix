@@ -39,6 +39,9 @@ struct TrackInfo {
     std::string artist;
     std::string album;
     int year = 0;
+    // "track" / "disc" tags ("3", "03", "3/12" all read as 3); 0 when the file has none.
+    int trackNumber = 0;
+    int discNumber = 0;
     // REPLAYGAIN_TRACK_* / REPLAYGAIN_ALBUM_* tags (or Opus R128_*_GAIN,
     // converted to the ReplayGain reference level). hasTrackGain /
     // hasAlbumGain say whether the file carried a value at all; the gain

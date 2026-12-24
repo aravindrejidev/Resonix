@@ -18,6 +18,11 @@ import androidx.room.PrimaryKey
  * cleanup), folderPath is this file's immediate containing folder
  * relative to that root (e.g. "Rock/Metal" — what PlaybackQueueManager
  * groups by), folderName is just that folder's display name.
+ *
+ * Database version 5 added [trackNumber] / [discNumber] (from the file's tags, 0 = none),
+ * [fileName] / [filePath] (for the "File name" and "Path" sorts), [addedToLibrarySec] (when
+ * Resonix first saw the file — kept across rescans) and [fileSize] (together with the file's date
+ * it tells a rescan that a file has not changed and need not be read again).
  */
 @Entity(tableName = "tracks")
 data class Track(
@@ -36,5 +41,11 @@ data class Track(
     val dateAddedSec: Long,
     val rootFolderUri: String = "",
     val folderPath: String = "",
-    val folderName: String = ""
+    val folderName: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
+    val fileName: String = "",
+    val filePath: String = "",
+    val addedToLibrarySec: Long = 0L,
+    val fileSize: Long = 0L,
 )

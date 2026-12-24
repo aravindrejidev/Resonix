@@ -320,3 +320,30 @@ The first pass of this round re-ordered the full-frame screen as if it were a se
 * The label handling was compiled and run on the lines of the reported file (every line `v1:`), on a real duet, on ELRC with the label as its own word and as part of the first one, on translations with labels, and on text that only looks like a label (`very nice`, `v:no number`, `v1 means one`).
 * The arithmetic of the fill (`WordSweep.coordinate`) was run on word times with and without gaps: it moves without jumps. The drawing code is **not compiled** here.
 
+
+---
+
+# Round 15 – EQ reset and lock, friendlier parametric EQ, more sort orders, folders that keep themselves up to date, removing folders
+
+## Added
+* **Reset** for the graphic equalizer (all ten bands to 0 dB, preset "Flat"; it does not switch the equalizer on).
+* **Band lock**, next to the Graphic / Parametric switch. While locked, a clear pane lies over the bands, graph, presets and buttons of both equalizers, so touches change nothing and the page still scrolls. The setting is kept. The on/off switch is not locked.
+* **Parametric EQ, easier to use:** numbered dots on a taller graph with more frequency lines and a gain scale; the selected band's values in the corner of the graph; a tap on a dot only selects it; dragging moves it from where it was (no jump) on a scale that stays put; the band row follows the selection and dims switched-off bands; a line saying what each filter type does; "Width (Q)" / "Sharpness (Q)" with a hint; **−** / **+** can be held to keep stepping.
+* **Sort window** (⋮ → Sort songs) with 12 orders: track #, disc and track #, title, file name, path, artist, album, year, year / album, date added to library, date added / modified, length; ascending or descending. The play queue uses the same code (`ui/SongSort.kt`), so it always matches the list. Numbers in names are compared by value (2 before 10).
+* **Remove a folder:** the bin on its row in Settings → Library, or ⋮ → Remove this folder on Home; it asks first. No file is deleted.
+* **Folders are checked whenever the app comes to the front.** The files are only listed (names, sizes, dates) and compared with the library; if something differs, only the new or changed files are read, and a message says what changed. Nothing changed: no banner, no message.
+
+## Changed
+* **Rescans are incremental**: a file with the same size and date is not opened again. New songs are written to the database in batches of up to 100 instead of one by one.
+* A folder (or subfolder) that cannot be listed no longer deletes its songs from the library.
+* **Database version 5** (`trackNumber`, `discNumber`, `fileName`, `filePath`, `addedToLibrarySec`, `fileSize`), with a migration; playlists and songs are kept. The first start after the update reads every file once (scanner version 3) to fill these in.
+* The native tag prober also reads the track and disc number.
+* "Queue" is gone from the Now Playing ⋮ menu; the Queue button stays.
+
+## Not included
+* Sorting by rating, play count, time last played and shuffle order: Resonix does not record ratings or plays yet.
+
+## Checked
+* `SongSort.kt` and `FolderScanner.kt` were compiled with Kotlin 2.4.20 and run: the sort orders on sample songs, the scanner on a simulated folder (new, removed, changed, renamed, unreadable, unlistable, emptied, removed-folder cases). Android classes were stand-ins.
+* The migration SQL was run on a SQLite copy of the old table. `AudioDecoder.cpp` passes a syntax check against the bundled FFmpeg headers.
+* The Compose screens, the view model, `MainActivity` and `TrackProber.cpp` are **not compiled**.

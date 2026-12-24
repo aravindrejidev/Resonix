@@ -2,6 +2,7 @@ package com.resonix.player.data
 
 import android.content.ContentUris
 import android.content.Context
+import android.os.Build
 import android.provider.MediaStore
 import com.resonix.player.audio.TrackProber
 import kotlinx.coroutines.Dispatchers
@@ -22,14 +23,21 @@ class MediaStoreScanner(private val context: Context) {
 
         try {
             val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val projection = arrayOf(
+            // The folder a file is in ("Music/Lossless/") is only offered from Android 10 on.
+            val hasRelativePath = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            val projection = listOfNotNull(
                 MediaStore.Audio.Media._ID,
                 MediaStore.Audio.Media.TITLE,
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.DATE_ADDED
-            )
+                MediaStore.Audio.Media.DATE_ADDED,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                if (hasRelativePath) MediaStore.Audio.Media.RELATIVE_PATH else null,
+            ).toTypedArray()
+
+            val addedTimes = dao.getDeviceAddedTimes().associate { it.mediaStoreId to it.addedToLibrarySec }
+            val nowSec = System.currentTimeMillis() / 1000
             val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
 
             context.contentResolver.query(
@@ -45,11 +53,19 @@ class MediaStoreScanner(private val context: Context) {
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val pathCol = if (hasRelativePath) {
+                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else {
+                    -1
+                }
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val trackUri = ContentUris.withAppendedId(collection, id)
                     val info = TrackMetadata.probe(context, prober, trackUri)
+                    val fileName = cursor.getString(nameCol) ?: ""
+                    val directory = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else ""
 
                     dao.upsert(
                         Track(
@@ -64,7 +80,13 @@ class MediaStoreScanner(private val context: Context) {
                             bitDepth = info?.bitDepth ?: 0,
                             bitrateBps = info?.bitrateBps ?: 0L,
                             format = info?.format ?: "",
-                            dateAddedSec = cursor.getLong(dateAddedCol)
+                            year = info?.year ?: 0,
+                            dateAddedSec = cursor.getLong(dateAddedCol),
+                            trackNumber = info?.trackNumber ?: 0,
+                            discNumber = info?.discNumber ?: 0,
+                            fileName = fileName,
+                            filePath = directory + fileName,
+                            addedToLibrarySec = addedTimes[id]?.takeIf { it > 0L } ?: nowSec,
                         )
                     )
                     seenIds.add(id)

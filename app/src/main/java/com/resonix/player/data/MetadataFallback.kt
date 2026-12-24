@@ -65,6 +65,8 @@ internal object TrackMetadata {
             artist = nativeInfo.artist.ifBlank { fallback.artist },
             album = nativeInfo.album.ifBlank { fallback.album },
             year = if (nativeInfo.year > 0) nativeInfo.year else fallback.year,
+            trackNumber = if (nativeInfo.trackNumber > 0) nativeInfo.trackNumber else fallback.trackNumber,
+            discNumber = if (nativeInfo.discNumber > 0) nativeInfo.discNumber else fallback.discNumber,
         )
     }
 
@@ -95,6 +97,8 @@ internal object TrackMetadata {
                 year = tag(MediaMetadataRetriever.METADATA_KEY_YEAR).take(4).toIntOrNull() ?: 0,
                 trackGainDb = 0.0,
                 trackPeakLinear = 0.0,
+                trackNumber = leadingNumber(tag(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)),
+                discNumber = leadingNumber(tag(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)),
             )
         } catch (e: Exception) {
             Log.w(TAG, "MediaMetadataRetriever failed for $uri", e)
@@ -107,6 +111,9 @@ internal object TrackMetadata {
             }
         }
     }
+
+    /** "3", "03" and "3/12" are all track 3. */
+    private fun leadingNumber(value: String): Int = value.substringBefore('/').trim().toIntOrNull() ?: 0
 
     private fun formatFromMime(mime: String): String = when (mime.lowercase(Locale.ROOT)) {
         "audio/mpeg", "audio/mp3" -> "mp3"

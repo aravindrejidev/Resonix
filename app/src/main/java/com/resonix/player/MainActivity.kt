@@ -55,11 +55,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.resonix.player.data.PlaylistTrack
+import com.resonix.player.data.ScannedFolder
 import com.resonix.player.playback.PlaybackStateBus
 import com.resonix.player.data.Track
 import com.resonix.player.ui.PlayerViewModel
 import com.resonix.player.ui.SettingsState
 import com.resonix.player.ui.SignalPath
+import com.resonix.player.ui.components.ConfirmDialog
 import com.resonix.player.ui.components.UpdateDialog
 import com.resonix.player.update.UpdateController
 import com.resonix.player.ui.buildOutputUi
@@ -99,6 +101,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        // Opened, or brought back after being minimised: pick up files added to or removed from the folders.
+        viewModel.checkFoldersForChanges()
+    }
 }
 
 /**
@@ -119,6 +127,9 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
     var openPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
     // The song whose actions sheet (play next, add to queue / a playlist) is open.
     var menuTrack by remember { mutableStateOf<Track?>(null) }
+    // The music folder that is about to be removed from the library (asks first).
+    var folderToRemove by remember { mutableStateOf<ScannedFolder?>(null) }
+    var folderToRemoveName by remember { mutableStateOf("") }  // kept while the question fades out
     var homeSource by rememberSaveable { mutableStateOf<String?>(null) }
     var homePath by rememberSaveable { mutableStateOf("") }
     // Which section of Settings is open (null = the list of sections).
@@ -206,6 +217,13 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
 
     val playTrack: (Track) -> Unit = { track -> viewModel.playTrackFolder(track) }
 
+    val askToRemoveFolder: (String) -> Unit = { rootUri ->
+        folders.firstOrNull { it.rootUri == rootUri }?.let {
+            folderToRemoveName = it.displayName
+            folderToRemove = it
+        }
+    }
+
     // Short messages from the playback service and the scanners ("Can't play …", "7 songs found …").
     var toast by remember { mutableStateOf<ToastMessage?>(null) }
     var lastToastText by remember { mutableStateOf("") }
@@ -229,10 +247,11 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
 
     // One back handler for everything, so the order of precedence is explicit.
     BackHandler(
-        enabled = menuTrack != null || showNowPlaying || showSearch || showPlaylists ||
-            tab != NavTab.HOME || homePath.isNotEmpty()
+        enabled = folderToRemove != null || menuTrack != null || showNowPlaying || showSearch ||
+            showPlaylists || tab != NavTab.HOME || homePath.isNotEmpty()
     ) {
         when {
+            folderToRemove != null -> folderToRemove = null
             menuTrack != null -> menuTrack = null
             showNowPlaying -> showNowPlaying = false
             showSearch -> showSearch = false
@@ -278,6 +297,7 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
                     onAddFolder = { folderPicker.launch(null) },
                     onScanDevice = scanDevice,
                     onRescanFolder = { viewModel.rescanFolder(it) },
+                    onRemoveFolder = askToRemoveFolder,
                     onOpenSearch = { showSearch = true },
                     onOpenSettings = { tab = NavTab.SETTINGS },
                     onOpenPlaylists = { showPlaylists = true },
@@ -321,6 +341,7 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
                     onAddFolder = { folderPicker.launch(null) },
                     onScanDevice = scanDevice,
                     onRescanFolder = { viewModel.rescanFolder(it) },
+                    onRemoveFolder = askToRemoveFolder,
                 )
             }
         }
@@ -473,6 +494,28 @@ private fun ResonixApp(viewModel: PlayerViewModel, settings: SettingsState) {
             onAddToQueue = { track -> viewModel.addToQueue(track) },
             onAddToPlaylist = { id, track -> viewModel.addToPlaylist(id, listOf(track)) },
             onCreatePlaylist = { name, track -> viewModel.createPlaylist(name, listOf(track)) },
+        )
+
+        // ── "remove this music folder?" ──
+        ConfirmDialog(
+            visible = folderToRemove != null,
+            title = "Remove folder?",
+            message = "“$folderToRemoveName” and its songs will be taken out of Resonix. " +
+                "No file on your phone is deleted, and you can add the folder again at any time.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                folderToRemove?.let { folder ->
+                    // Home was showing this folder: go back to the start of whatever is shown next.
+                    if (homeSource == folder.rootUri || settings.lastSourceKey == folder.rootUri) {
+                        homeSource = null
+                        homePath = ""
+                        viewModel.settings.update { it.copy(lastSourceKey = null) }
+                    }
+                    viewModel.removeFolder(folder.rootUri, folder.displayName)
+                }
+                folderToRemove = null
+            },
+            onDismiss = { folderToRemove = null },
         )
 
         // ── a newer Resonix on GitHub: what is new, the download, the install ──

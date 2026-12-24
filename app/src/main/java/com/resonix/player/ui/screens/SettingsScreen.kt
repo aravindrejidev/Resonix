@@ -123,6 +123,7 @@ fun SettingsScreen(
     onAddFolder: () -> Unit,
     onScanDevice: () -> Unit,
     onRescanFolder: (rootUri: String) -> Unit,
+    onRemoveFolder: (rootUri: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -188,6 +189,7 @@ fun SettingsScreen(
                         onAddFolder = onAddFolder,
                         onScanDevice = onScanDevice,
                         onRescanFolder = onRescanFolder,
+                        onRemoveFolder = onRemoveFolder,
                     )
                     SettingsPage.AUDIO -> AudioSection(settings, outputRoute, usbDirectStatus, onCopyUsbReport, onChange)
                     SettingsPage.ABOUT -> AboutSection(versionName)
@@ -394,6 +396,7 @@ private fun LibrarySection(
     onAddFolder: () -> Unit,
     onScanDevice: () -> Unit,
     onRescanFolder: (rootUri: String) -> Unit,
+    onRemoveFolder: (rootUri: String) -> Unit,
 ) {
     SettingsGroup("Music folders") {
         if (folders.isEmpty()) {
@@ -421,6 +424,14 @@ private fun LibrarySection(
                             contentDescription = "Rescan ${folder.displayName}",
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    NeoIconButton(
+                        icon = NeoIcons.Delete,
+                        onClick = { onRemoveFolder(folder.rootUri) },
+                        diameter = 40.dp,
+                        iconSize = 20.dp,
+                        contentDescription = "Remove ${folder.displayName}",
+                    )
                 },
             )
             SettingsDivider()

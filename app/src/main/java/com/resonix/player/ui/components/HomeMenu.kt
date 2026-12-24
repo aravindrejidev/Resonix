@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -35,12 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.resonix.player.ui.SortKey
-import com.resonix.player.ui.neo.NeoChip
 import com.resonix.player.ui.neo.NeoDivider
 import com.resonix.player.ui.neo.NeoIconBadge
-import com.resonix.player.ui.neo.NeoIconButton
 import com.resonix.player.ui.neo.NeoIcons
 import com.resonix.player.ui.neo.NeoSwitch
 import com.resonix.player.ui.neo.neoFloating
@@ -49,8 +46,8 @@ import com.resonix.player.ui.theme.LocalNeoColors
 import com.resonix.player.ui.theme.NeoType
 
 /**
- * The three-dot menu on Home: add / scan folders, sort order, and a couple of quick display
- * toggles. Drawn as an overlay inside the screen (not a separate window) so its shadows aren't
+ * The three-dot menu on Home: add / scan / remove folders, the way to the Sort window, and a couple
+ * of quick display toggles. Drawn as an overlay inside the screen (not a separate window) so its shadows aren't
  * clipped.
  */
 @Composable
@@ -65,8 +62,8 @@ fun HomeMenu(
     onAddFolder: () -> Unit,
     onScanDevice: () -> Unit,
     onRescan: () -> Unit,
-    onSortKey: (SortKey) -> Unit,
-    onToggleDirection: () -> Unit,
+    onRemoveFolder: () -> Unit,
+    onOpenSort: () -> Unit,
     onToggleBadges: () -> Unit,
     onToggleArt: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -127,36 +124,19 @@ fun HomeMenu(
                         enabled = canRescan,
                         onClick = { onDismiss(); onRescan() },
                     )
+                    MenuItem(
+                        icon = NeoIcons.Delete,
+                        label = "Remove this folder",
+                        enabled = canRescan,
+                        onClick = { onDismiss(); onRemoveFolder() },
+                    )
                     NeoDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "SORT SONGS BY",
-                                color = LocalNeoColors.current.textTertiary,
-                                style = NeoType.overline,
-                                modifier = Modifier.weight(1f),
-                            )
-                            NeoIconButton(
-                                icon = if (sortAscending) NeoIcons.Ascending else NeoIcons.Descending,
-                                onClick = onToggleDirection,
-                                diameter = 32.dp,
-                                iconSize = 16.dp,
-                                contentDescription = if (sortAscending) "Ascending" else "Descending",
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NeoChip(SortKey.TITLE.label, sortKey == SortKey.TITLE, onClick = { onSortKey(SortKey.TITLE) })
-                            NeoChip(SortKey.ARTIST.label, sortKey == SortKey.ARTIST, onClick = { onSortKey(SortKey.ARTIST) })
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NeoChip(SortKey.DATE_ADDED.label, sortKey == SortKey.DATE_ADDED, onClick = { onSortKey(SortKey.DATE_ADDED) })
-                            NeoChip(SortKey.DURATION.label, sortKey == SortKey.DURATION, onClick = { onSortKey(SortKey.DURATION) })
-                        }
-                        Spacer(Modifier.height(4.dp))
-                    }
+                    MenuItem(
+                        icon = if (sortAscending) NeoIcons.Ascending else NeoIcons.Descending,
+                        label = "Sort songs",
+                        caption = "${sortKey.label} · ${if (sortAscending) "ascending" else "descending"}",
+                        onClick = { onDismiss(); onOpenSort() },
+                    )
 
                     NeoDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     ToggleItem("Quality badges", showBadges, onToggleBadges)
@@ -175,6 +155,8 @@ private fun MenuItem(
     label: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    /** A second, smaller line: what is chosen at the moment. */
+    caption: String? = null,
 ) {
     val neo = LocalNeoColors.current
     val haptic = rememberHaptic()
@@ -201,12 +183,23 @@ private fun MenuItem(
             tint = if (enabled) neo.accent else neo.textTertiary,
         )
         Spacer(Modifier.width(10.dp))
-        Text(
-            text = label,
-            color = if (enabled) neo.textPrimary else neo.textTertiary,
-            style = NeoType.body,
-            maxLines = 1,
-        )
+        Column {
+            Text(
+                text = label,
+                color = if (enabled) neo.textPrimary else neo.textTertiary,
+                style = NeoType.body,
+                maxLines = 1,
+            )
+            if (caption != null) {
+                Text(
+                    text = caption,
+                    color = neo.textSecondary,
+                    style = NeoType.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

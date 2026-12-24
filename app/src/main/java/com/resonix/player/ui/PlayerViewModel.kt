@@ -7,12 +7,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.resonix.player.data.AppDatabase
 import com.resonix.player.data.FolderScanner
+import com.resonix.player.data.ScanMode
 import com.resonix.player.data.PlaylistSummary
 import com.resonix.player.data.PlaylistTrack
 import com.resonix.player.data.MediaStoreScanner
@@ -37,6 +40,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -44,6 +49,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "PlayerViewModel"
 
@@ -52,7 +58,10 @@ private const val TAG = "PlayerViewModel"
  * launch every saved folder is re-scanned once, so songs scanned by an older version (0:00
  * durations, "Unknown artist", no quality badges) are repaired without the user doing anything.
  */
-private const val SCANNER_VERSION = 2
+private const val SCANNER_VERSION = 3
+
+/** Coming back to the app twice within this time looks at the folders once. */
+private const val FOLDER_CHECK_MIN_GAP_MS = 3_000L
 
 data class NowPlayingUiState(
     val hasTrack: Boolean = false,
@@ -133,6 +142,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Scans never overlap — they would fight over the same Room rows. */
     private val scanMutex = Mutex()
+
+    /** The waiting or running scan of each folder, so that removing a folder can stop it. */
+    private val folderScans = ConcurrentHashMap<String, Job>()
+
+    // Declared above `init`, which starts the upgrade scan.
+    private var upgradeScan: Job? = null
+    private var folderCheck: Job? = null
+    private var lastFolderCheckMs = -FOLDER_CHECK_MIN_GAP_MS
 
     init {
         val context = getApplication<Application>()
@@ -417,19 +434,95 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun rescanFolder(rootUri: String) {
-        viewModelScope.launch { scanFolderNow(rootUri) }
+        startFolderScan(rootUri, ScanMode.MANUAL)
     }
 
-    private suspend fun scanFolderNow(rootUri: String) {
-        scanMutex.withLock {
-            _scanningFolderUri.value = rootUri
+    /**
+     * Called whenever the app comes to the front (opened, or brought back after being minimised):
+     * looks whether the files in the added folders are still the ones in the library — count, names,
+     * sizes and dates — and brings the library up to date if not. It only lists the files unless
+     * something changed, so it costs little when nothing did.
+     */
+    fun checkFoldersForChanges() {
+        val now = SystemClock.elapsedRealtime()
+        if (folderCheck?.isActive == true || now - lastFolderCheckMs < FOLDER_CHECK_MIN_GAP_MS) return
+        lastFolderCheckMs = now
+        folderCheck = viewModelScope.launch {
+            upgradeScan?.join()  // the one-off full scan after an update reads everything anyway
+            val folders = AppDatabase.getInstance(getApplication()).scannedFolderDao().getFoldersOnce()
+            for (folder in folders) {
+                // A scan of this folder that is already waiting or running does the job.
+                if (folderScans[folder.rootUri]?.isActive == true) continue
+                startFolderScan(folder.rootUri, ScanMode.AUTO).join()
+            }
+        }
+    }
+
+    /**
+     * Takes a folder out of the library. Nothing on the phone is deleted: only Resonix's record of
+     * the folder and of the songs in it, and its permission to read them. Playlists keep their
+     * entries, so the songs show in them again if the folder is added again.
+     */
+    fun removeFolder(rootUri: String, displayName: String) {
+        val context = getApplication<Application>()
+        val scan = folderScans.remove(rootUri)
+        scan?.cancel()
+        viewModelScope.launch {
             try {
-                FolderScanner(getApplication()).scanFolder(Uri.parse(rootUri))
+                scan?.join()
+                scanMutex.withLock {
+                    val database = AppDatabase.getInstance(context)
+                    database.withTransaction {
+                        database.trackDao().deleteTracksUnderRoot(rootUri)
+                        database.scannedFolderDao().delete(rootUri)
+                    }
+                }
+                releaseFolderAccess(rootUri)
+                AppMessages.post("“$displayName” removed from the library")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Removing $rootUri failed", e)
+                AppMessages.post("Couldn't remove that folder")
+            }
+        }
+    }
+
+    private fun releaseFolderAccess(rootUri: String) {
+        // The song playing right now may be from this folder: keep the permission then, so the
+        // queue that is running does not stop with errors.
+        if (PlaybackStateBus.snapshot.value.playing?.track?.rootFolderUri == rootUri) return
+        try {
+            getApplication<Application>().contentResolver.releasePersistableUriPermission(
+                Uri.parse(rootUri), Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No saved permission to give back for $rootUri", e)
+        }
+    }
+
+    private fun startFolderScan(rootUri: String, mode: ScanMode): Job {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) { scanFolderNow(rootUri, mode) }
+        // A newer scan of the same folder replaces the older one; it would do the same work again.
+        folderScans.put(rootUri, job)?.cancel()
+        job.invokeOnCompletion { folderScans.remove(rootUri, job) }
+        job.start()
+        return job
+    }
+
+    private suspend fun scanFolderNow(rootUri: String, mode: ScanMode) {
+        scanMutex.withLock {
+            // An automatic check stays quiet: the "scanning" banner only shows once there is something to read.
+            if (mode != ScanMode.AUTO) _scanningFolderUri.value = rootUri
+            try {
+                FolderScanner(getApplication()).scanFolder(Uri.parse(rootUri), mode) {
+                    _scanningFolderUri.value = rootUri
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Scanning $rootUri failed", e)
-                AppMessages.post("Couldn't scan that folder")
+                if (mode != ScanMode.AUTO) AppMessages.post("Couldn't scan that folder")
             } finally {
                 _scanningFolderUri.value = null
             }
@@ -459,11 +552,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val prefs = context.getSharedPreferences("resonix_library", Context.MODE_PRIVATE)
         if (prefs.getInt("scanner_version", 0) >= SCANNER_VERSION) return
 
-        viewModelScope.launch {
+        upgradeScan = viewModelScope.launch {
             val database = AppDatabase.getInstance(context)
-            val folders = database.scannedFolderDao().getAllFolders().first()
+            val folders = database.scannedFolderDao().getFoldersOnce()
             for (folder in folders) {
-                scanFolderNow(folder.rootUri)
+                startFolderScan(folder.rootUri, ScanMode.FORCE).join()
             }
             val hadDeviceLibrary = database.trackDao().getAllTracks().first().any { it.rootFolderUri.isEmpty() }
             if (hadDeviceLibrary && canReadDeviceAudio(context)) {

@@ -10,14 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** How songs inside a folder are ordered on Home. */
-enum class SortKey(val label: String) {
-    TITLE("Title"),
-    ARTIST("Artist"),
-    DATE_ADDED("Date added"),
-    DURATION("Length"),
-}
-
 /** Which audio backend to prefer. The ordinal is what the native engine receives (0 = Auto, 1 = AAudio, 2 = OpenSL ES). */
 enum class OutputEngine(val label: String) {
     AUTO("Auto"),
@@ -122,6 +114,8 @@ data class SettingsState(
     val peqBands: List<PeqBand> = defaultPeqBands(),
     /** Turn the whole equalizer down by its highest boost, so boosting a band can never clip. */
     val eqAutoHeadroom: Boolean = true,
+    /** The bands of both equalizers are locked: nothing can be dragged, typed or reset by a stray touch. */
+    val eqLocked: Boolean = false,
 
     // Tools — sound shaping (applied by the engine)
     /** dB, −12 … +12. */
@@ -209,6 +203,7 @@ class AppSettings private constructor(context: Context) {
             peqEnabled = prefs.getBoolean(KEY_PEQ_ON, d.peqEnabled),
             peqBands = EqCodec.decode(prefs.getString(KEY_PEQ_BANDS, null)) ?: d.peqBands,
             eqAutoHeadroom = prefs.getBoolean(KEY_EQ_HEADROOM, d.eqAutoHeadroom),
+            eqLocked = prefs.getBoolean(KEY_EQ_LOCKED, d.eqLocked),
             preamp = prefs.getFloat(KEY_PREAMP, d.preamp),
             bassBoost = prefs.getFloat(KEY_BASS, d.bassBoost),
             stereoWidth = prefs.getFloat(KEY_WIDTH, d.stereoWidth),
@@ -251,6 +246,7 @@ class AppSettings private constructor(context: Context) {
             .putBoolean(KEY_PEQ_ON, s.peqEnabled)
             .putString(KEY_PEQ_BANDS, EqCodec.encode(s.peqBands))
             .putBoolean(KEY_EQ_HEADROOM, s.eqAutoHeadroom)
+            .putBoolean(KEY_EQ_LOCKED, s.eqLocked)
             .putFloat(KEY_PREAMP, s.preamp)
             .putFloat(KEY_BASS, s.bassBoost)
             .putFloat(KEY_WIDTH, s.stereoWidth)
@@ -299,6 +295,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_PEQ_ON = "peq_enabled"
         private const val KEY_PEQ_BANDS = "peq_bands"
         private const val KEY_EQ_HEADROOM = "eq_auto_headroom"
+        private const val KEY_EQ_LOCKED = "eq_locked"
         private const val KEY_PREAMP = "preamp_db"
         private const val KEY_BASS = "bass_boost"
         private const val KEY_WIDTH = "stereo_width"

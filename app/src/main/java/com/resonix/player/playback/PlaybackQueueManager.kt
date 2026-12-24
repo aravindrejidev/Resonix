@@ -9,6 +9,8 @@ import com.resonix.player.audio.AudioTrackInfo
 import com.resonix.player.audio.NativeAudioEngine
 import com.resonix.player.data.Track
 import com.resonix.player.data.TrackDao
+import com.resonix.player.ui.SortKey
+import com.resonix.player.ui.sortTracks
 import com.resonix.player.util.AppMessages
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -344,16 +346,9 @@ class PlaybackQueueManager(
         if (!playNext()) queueFinished = true  // last track done — the engine has stopped itself
     }
 
-    /** Must match the comparators HomeScreen uses to sort the song list. */
-    private fun orderTracks(tracks: List<Track>, sortKey: String?, ascending: Boolean): List<Track> {
-        val comparator: Comparator<Track> = when (sortKey) {
-            "ARTIST" -> compareBy<Track> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
-            "DATE_ADDED" -> compareBy { it.dateAddedSec }
-            "DURATION" -> compareBy { it.durationMs }
-            else -> compareBy { it.title.lowercase() }  // TITLE, and the default
-        }
-        return if (ascending) tracks.sortedWith(comparator) else tracks.sortedWith(comparator.reversed())
-    }
+    /** The same order as the song list on Home: both use [sortTracks]. */
+    private fun orderTracks(tracks: List<Track>, sortKey: String?, ascending: Boolean): List<Track> =
+        sortTracks(tracks, SortKey.entries.firstOrNull { it.name == sortKey } ?: SortKey.TITLE, ascending)
 
     private fun playCurrent(resumeAt: Long = -1L) {
         val index = currentIndex

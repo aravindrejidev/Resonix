@@ -124,7 +124,7 @@ No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet
 - **Preamp** ±12 dB · **Bass boost** (low shelf, up to +10 dB below about 120 Hz) · **Stereo width** (mono to twice as wide) · **Balance** (left ↔ right).
 - **Click-free** — gain and balance changes glide in over about 10 ms.
 - **Sleep timer** — 15, 30, 45, 60 or 90 minutes. It lives in the playback service, so it keeps running when the app is closed.
-- **Equalizer** — a 10-band **graphic** EQ (31 Hz to 16 kHz, ±12 dB, 9 presets) and a **parametric** EQ with up to 16 bands (Peak, Low / High shelf, Low / High pass, Notch; 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20) with a live response graph and AutoEQ / Equalizer APO paste and copy. One of the two is active at a time. It runs in 64-bit in front of the rest of the chain, turns itself down for headroom so boosting cannot clip, and is skipped completely when flat.
+- **Equalizer** — a 10-band **graphic** EQ (31 Hz to 16 kHz, ±12 dB, 9 presets) and a **parametric** EQ with up to 16 bands (Peak, Low / High shelf, Low / High pass, Notch; 20 Hz to 20 kHz, ±24 dB, Q 0.1 to 20) with a live response graph and AutoEQ / Equalizer APO paste and copy. One of the two is active at a time. It runs in 64-bit in front of the rest of the chain, turns itself down for headroom so boosting cannot clip, and is skipped completely when flat. Both have a Reset, and a lock that keeps stray touches from changing the bands.
 
 #### Playback
 - **Lyrics** — the quote button on Now Playing (left of the Output pill; the Queue button is on its right) opens the lyrics over a blurred copy of the song's own cover, with previous / play / next at the foot.
@@ -133,7 +133,7 @@ No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet
   - *Word-synced lyrics* (ELRC, TTML) are filled in smoothly as each word is sung: a vertical soft-edged mask glides through the word from left to right at the speed it is sung, a faint white glow stays on what has been sung, and a stronger halo travels with the edge and dies away when the line is done — it never switches on word by word. A line synced only as a whole glows softly while it is sung.
   - *Formats:* **LRC** (several times per line, `[offset:]`, and the same moment given twice becomes original + translation), **ELRC** (word times as `<mm:ss.xx>`, or `[mm:ss.xx]` inside the line), **TTML** (line and word timing, two singers, background vocals — the format of Apple Music's lyrics) and plain text.
   - *Where they come from:* a file with the song's name next to it (`Song.ttml`, `Song.elrc`, `Song.lrc`, `Song.txt`, also `Song.en.lrc`) in the folders you added, then the song's own tags (FLAC `LYRICS` / `UNSYNCEDLYRICS` / `SYNCEDLYRICS`, MP3 `USLT` / `SYLT` / `TXXX`, M4A `©lyr`). If both exist, the one that knows most about timing wins. Resonix never fetches lyrics from the Internet.
-- **Queue** — Play, Shuffle, Next / Previous and automatic advance; unreadable files are skipped. Open **Queue** from the button at the bottom right of Now Playing (or its three-dot menu) to see everything in play order (the song playing highlighted, played ones dimmed): tap a song to jump to it, the cross takes it out, drag the grip at the end of a row to move it, and the bin clears everything after the current song.
+- **Queue** — Play, Shuffle, Next / Previous and automatic advance; unreadable files are skipped. Open **Queue** from the button at the bottom right of Now Playing to see everything in play order (the song playing highlighted, played ones dimmed): tap a song to jump to it, the cross takes it out, drag the grip at the end of a row to move it, and the bin clears everything after the current song.
 - **Song actions** — press and hold any song (Home, Search, a playlist, the queue) for **Play next**, **Add to queue** and **Add to playlist** (an existing one, or a new one made on the spot).
 - **Playlists** — the playlist icon on Home (or the menu) opens them. Create, rename and delete playlists, add songs from anywhere, remove single songs, drag songs into another order, and Play or Shuffle one. A playlist can hold the same song twice, keeps its place when a folder is rescanned (songs are referred to by their file, not by library rows), and a song whose file has gone is simply hidden until it returns. Playlists live in the app's database and are not part of Android's backup, because they point at folders this phone has been given access to.
 - **Media session & notification** — Previous, Play / Pause and Next on the lock screen, in the notification and on headset or Bluetooth buttons.
@@ -145,7 +145,7 @@ No accounts. No ads. No telemetry. The only thing Resonix ever asks the Internet
 - **Device library scan** — optionally also find songs indexed by Android's MediaStore.
 - **Metadata** — tags are read natively through FFmpeg, with Android's own retriever filling any gaps. Embedded cover art is loaded down-sampled and cached.
 - **Quality badges** — format, bit depth and sample rate in the lists, plus a *Hi-Res Lossless* / *Lossless* label on Now Playing.
-- **Browse & find** — folder by folder, sort by title, artist, date added or length (ascending or descending), search, and rescan a folder. Resonix remembers the last folder you opened.
+- **Browse & find** — folder by folder, sort by track, disc, title, file name, path, artist, album, year, date added or length (ascending or descending), search, and add, rescan or remove folders. Folders are checked for added, removed and changed files whenever the app comes to the front. Resonix remembers the last folder you opened.
 
 #### Interface
 - **Neumorphic design** — raised plates, pressed-in tracks, knobs and sliders, drawn with custom components.
@@ -370,7 +370,7 @@ Settings are grouped into pages, and every row on the main list shows what is cu
 | **Player** | Full-frame artwork | On |
 | | Keep screen on while the player is open | On |
 | | Notification controls (opens system settings if blocked) | n/a |
-| **Library** | Music folders: add and rescan | n/a |
+| **Library** | Music folders: add, rescan and remove | n/a |
 | | Scan device library | n/a |
 | | Quality badges in song lists | On |
 | | Album art in song lists | On |

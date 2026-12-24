@@ -258,7 +258,6 @@ fun NowPlayingScreen(
             onToggleFullFrameArt = onToggleFullFrameArt,
             onToggleKeepScreenOn = onToggleKeepScreenOn,
             onOpenTools = onOpenTools,
-            onOpenQueue = { queueOpen = true },
         )
 
         AnimatedVisibility(

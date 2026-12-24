@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,6 +61,7 @@ import com.resonix.player.ui.neo.NeoChip
 import com.resonix.player.ui.neo.NeoDivider
 import com.resonix.player.ui.neo.NeoHiResTag
 import com.resonix.player.ui.neo.NeoIconBadge
+import com.resonix.player.ui.neo.NeoIconButton
 import com.resonix.player.ui.neo.NeoIcons
 import com.resonix.player.ui.neo.NeoInsetPanel
 import com.resonix.player.ui.neo.NeoKnob
@@ -72,6 +76,7 @@ import com.resonix.player.ui.neo.isHiRes
 import com.resonix.player.ui.neo.neoWell
 import com.resonix.player.ui.theme.LocalNeoColors
 import com.resonix.player.ui.theme.NeoType
+import com.resonix.player.util.AppMessages
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
@@ -123,8 +128,8 @@ internal fun ScreenHeader(title: String, subtitle: String, modifier: Modifier = 
  *
  * Everything here is live — PlaybackService feeds it into the audio engine as it changes. The
  * Equalizer card holds both equalizers (graphic: ten fixed bands and quick presets; parametric: up
- * to 16 bands with exact frequency, gain and Q, AutoEQ import) behind one switch and one tab bar;
- * only one of them is on at a time. Sound shaping, the sleep timer and the signal card follow.
+ * to 16 bands with exact frequency, gain and Q, AutoEQ import) behind one switch, one tab bar and
+ * one lock that protects the bands of both from stray touches; only one of them is on at a time. Sound shaping, the sleep timer and the signal card follow.
  */
 @Composable
 fun ToolsScreen(
@@ -202,6 +207,8 @@ private fun EqualizerSection(settings: SettingsState, onChange: ((SettingsState)
     val neo = LocalNeoColors.current
     var tab by rememberSaveable { mutableStateOf(if (settings.peqEnabled) 1 else 0) }
     val active = settings.eqEnabled || settings.peqEnabled
+    val locked = settings.eqLocked
+    val focus = LocalFocusManager.current
 
     // Follow the equalizer that is actually running (a pasted AutoEQ list, a preset, a restart).
     LaunchedEffect(settings.eqEnabled, settings.peqEnabled) {
@@ -237,23 +244,63 @@ private fun EqualizerSection(settings: SettingsState, onChange: ((SettingsState)
         }
 
         Spacer(Modifier.height(16.dp))
-        NeoSegmented(
-            options = listOf("Graphic", "Parametric"),
-            selectedIndex = tab,
-            onSelect = { index ->
-                tab = index
-                if (active) {
-                    onChange { s -> if (index == 0) s.copy(eqEnabled = true) else s.copy(peqEnabled = true) }
-                }
-            },
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NeoSegmented(
+                options = listOf("Graphic", "Parametric"),
+                selectedIndex = tab,
+                onSelect = { index ->
+                    tab = index
+                    if (active) {
+                        onChange { s -> if (index == 0) s.copy(eqEnabled = true) else s.copy(peqEnabled = true) }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            NeoIconButton(
+                icon = if (locked) NeoIcons.Lock else NeoIcons.LockOpen,
+                onClick = {
+                    focus.clearFocus()  // a value field with the keyboard open must not stay editable
+                    onChange { it.copy(eqLocked = !locked) }
+                    AppMessages.post(if (locked) "Equalizer unlocked" else "Equalizer bands locked")
+                },
+                diameter = 42.dp,
+                iconSize = 20.dp,
+                toggled = locked,
+                contentDescription = if (locked) "Unlock the equalizer bands" else "Lock the equalizer bands",
+            )
+        }
+
+        if (locked) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Bands are locked. Tap the lock to make changes.",
+                color = neo.accent,
+                style = NeoType.caption,
+            )
+        }
 
         Spacer(Modifier.height(16.dp))
-        Column(modifier = Modifier.alpha(if (active) 1f else 0.55f)) {
-            if (tab == 0) {
-                GraphicEqBody(settings = settings, onChange = onChange)
-            } else {
-                ParametricEqBody(settings = settings, onChange = onChange)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.alpha(if (active) 1f else 0.55f)) {
+                if (tab == 0) {
+                    GraphicEqBody(settings = settings, onChange = onChange)
+                } else {
+                    ParametricEqBody(settings = settings, onChange = onChange)
+                }
+            }
+            if (locked) {
+                // A clear pane over the bands, presets and buttons: touches end here, so nothing under
+                // it can be changed. Scrolling the page still works.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { AppMessages.post("The equalizer is locked — tap the lock first") },
+                            )
+                        },
+                )
             }
         }
 
@@ -346,6 +393,22 @@ private fun GraphicEqBody(settings: SettingsState, onChange: ((SettingsState) ->
                     },
                 )
             }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NeoChip(
+                text = "Reset",
+                selected = false,
+                icon = NeoIcons.Refresh,
+                // Unlike the "Flat" preset, this does not switch a switched-off equalizer on.
+                onClick = {
+                    onChange { it.copy(eqPreset = "Flat", eqBands = List(EQ_BAND_COUNT) { 0f }) }
+                    AppMessages.post("Graphic equalizer reset to flat")
+                },
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(text = "All ten bands back to 0 dB", color = neo.textTertiary, style = NeoType.caption)
         }
     }
 }

@@ -268,6 +268,19 @@ bool AudioDecoder::finishOpen(TrackInfo *outInfo, const char *label) {
             // leading digits either way and stops at the first non-digit.
             outInfo->year = std::atoi(dateTag.c_str());
         }
+        // Track / disc position. FFmpeg files ID3 TRCK / TPOS, Vorbis TRACKNUMBER / DISCNUMBER and MP4
+        // trkn / disk under "track" and "disc"; the value may be "3" or "3/12". atoi reads the leading
+        // number and stops at the "/". A value that is not a plain positive number counts as none.
+        auto readPosition = [&readTag](const char *primary, const char *alternative) -> int {
+            std::string text = readTag(primary);
+            if (text.empty()) {
+                text = readTag(alternative);
+            }
+            int value = text.empty() ? 0 : std::atoi(text.c_str());
+            return (value > 0 && value < 100000) ? value : 0;
+        };
+        outInfo->trackNumber = readPosition("track", "tracknumber");
+        outInfo->discNumber = readPosition("disc", "discnumber");
 
         // ReplayGain: values look like "-6.50 dB" / "0.988553". strtod reads
         // the leading number and stops at the first non-numeric character, so

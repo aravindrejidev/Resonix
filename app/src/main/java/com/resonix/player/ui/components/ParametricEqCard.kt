@@ -3,9 +3,13 @@ package com.resonix.player.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,16 +19,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,12 +41,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -50,6 +60,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -79,9 +96,14 @@ import com.resonix.player.ui.neo.NeoSwitch
 import com.resonix.player.ui.neo.bleedHorizontally
 import com.resonix.player.ui.neo.neoFlat
 import com.resonix.player.ui.neo.neoWell
+import com.resonix.player.ui.neo.rememberHaptic
 import com.resonix.player.ui.theme.LocalNeoColors
 import com.resonix.player.ui.theme.NeoType
 import com.resonix.player.util.AppMessages
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
@@ -175,9 +197,20 @@ fun ParametricEqBody(
             },
         )
         FrequencyAxis()
+        Text(
+            text = "Drag a numbered dot: sideways for frequency, up and down for gain.",
+            color = neo.textTertiary,
+            style = NeoType.caption,
+        )
 
         Spacer(Modifier.height(10.dp))
+        // The row follows the selection, so a band picked on the graph is in view here too.
+        val chips = rememberLazyListState()
+        LaunchedEffect(selected, bands.size) {
+            if (bands.isNotEmpty()) chips.animateScrollToItem(max(0, selected - 1))
+        }
         LazyRow(
+            state = chips,
             modifier = Modifier.bleedHorizontally(18.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 18.dp),
@@ -187,6 +220,7 @@ fun ParametricEqBody(
                     text = "${index + 1} · ${formatFreq(band.freqHz)}",
                     selected = index == selected,
                     onClick = { selectedRaw = index },
+                    modifier = Modifier.alpha(if (band.enabled) 1f else 0.45f),  // switched-off bands look off
                 )
             }
             if (bands.size < EqLimits.MAX_PEQ_BANDS) {
@@ -304,8 +338,9 @@ private fun nodeY(band: PeqBand, height: Float, rangeDb: Float): Float =
     if (band.type.hasGain) (height / 2f - band.gainDb / rangeDb * (height / 2f)).coerceIn(0f, height) else height / 2f
 
 /**
- * The combined frequency response, with a draggable dot for every band: drag sideways for
- * frequency, up and down for gain; tap to select.
+ * The combined frequency response, with a draggable, numbered dot for every band: drag sideways for
+ * frequency, up and down for gain; tap to select. The selected band's values are written in the
+ * corner, so they can be read while the finger is on the graph.
  */
 @Composable
 private fun PeqGraph(
@@ -322,9 +357,12 @@ private fun PeqGraph(
         curve.maxOfOrNull { abs(it) } ?: 0.0,
         nodes.maxOfOrNull { abs(it.gainDb).toDouble() } ?: 0.0,
     )
-    val rangeDb = when {
-        biggest > 18.0 -> 24f
-        biggest > 12.0 -> 18f
+    // The scale stays put while a dot is being dragged (otherwise the graph rescales under the
+    // finger and the gain runs away). Dragging to the edge widens it for the next drag.
+    var dragRange by remember { mutableStateOf<Float?>(null) }
+    val rangeDb = dragRange ?: when {
+        biggest >= 18.0 -> 24f
+        biggest >= 12.0 -> 18f
         else -> 12f
     }
 
@@ -333,83 +371,152 @@ private fun PeqGraph(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentOnMove by rememberUpdatedState(onMove)
 
+    // The dots' numbers, measured once rather than on every frame of a drag.
+    val measurer = rememberTextMeasurer()
+    val numberStyle = NeoType.tiny
+    val numbers = remember(measurer, numberStyle, nodes.size) {
+        List(nodes.size) { measurer.measure((it + 1).toString(), numberStyle) }
+    }
+
     NeoInsetPanel(
         modifier = Modifier
             .fillMaxWidth()
-            .height(210.dp),
+            .height(230.dp),
         cornerRadius = 18.dp,
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                // Only a touch that lands on a dot is ours (select it, then drag it); anywhere else the
-                // touch passes through, so the page can still be scrolled with a finger over the graph.
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val w = size.width.toFloat()
-                        val h = size.height.toFloat()
-                        val hit = nearestNode(down.position, w, h, currentNodes, currentRange, 40.dp.toPx())
-                        if (hit < 0) return@awaitEachGesture
-                        down.consume()
-                        currentOnSelect(hit)
-                        drag(down.id) { change ->
-                            change.consume()
-                            val freq = fractionToFreq(change.position.x / w)
-                            val gain = (0.5f - change.position.y / h) * 2f * currentRange
-                            currentOnMove(hit, freq, gain)
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Only a touch that lands on a dot is ours (select it, then drag it); anywhere else the
+                    // touch passes through, so the page can still be scrolled with a finger over the graph.
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val w = size.width.toFloat()
+                            val h = size.height.toFloat()
+                            val hit = nearestNode(down.position, w, h, currentNodes, currentRange, 40.dp.toPx())
+                            if (hit < 0) return@awaitEachGesture
+                            down.consume()
+                            currentOnSelect(hit)
+                            val node = currentNodes.getOrNull(hit) ?: return@awaitEachGesture
+                            val range = currentRange
+                            val from = Offset(freqToFraction(node.freqHz) * w, nodeY(node, h, range))
+                            // A tap only selects: nothing changes until the finger really starts to drag.
+                            val first = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                                ?: return@awaitEachGesture
+                            // The dot moves as far as the finger does, from where it was, so taking
+                            // hold of it a little beside its centre does not make it jump.
+                            fun moveTo(finger: Offset) {
+                                val x = (from.x + finger.x - down.position.x).coerceIn(0f, w)
+                                val y = (from.y + finger.y - down.position.y).coerceIn(0f, h)
+                                currentOnMove(hit, fractionToFreq(x / w), (0.5f - y / h) * 2f * range)
+                            }
+                            dragRange = range
+                            try {
+                                moveTo(first.position)
+                                drag(first.id) { change ->
+                                    change.consume()
+                                    moveTo(change.position)
+                                }
+                            } finally {
+                                dragRange = null
+                            }
                         }
+                    },
+            ) {
+                val w = size.width
+                val h = size.height
+                fun yOf(db: Double): Float = (h / 2f - (db / rangeDb * (h / 2f)).toFloat()).coerceIn(0f, h)
+
+                val grid = neo.textTertiary.copy(alpha = 0.18f)
+                val faint = neo.textTertiary.copy(alpha = 0.09f)
+                val hairline = 1.dp.toPx()
+                for (db in listOf(-rangeDb / 2.0, rangeDb / 2.0)) {
+                    drawLine(grid, Offset(0f, yOf(db)), Offset(w, yOf(db)), strokeWidth = hairline)
+                }
+                for (f in listOf(50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10000f)) {
+                    val x = freqToFraction(f) * w
+                    val major = f == 100f || f == 1000f || f == 10000f
+                    drawLine(if (major) grid else faint, Offset(x, 0f), Offset(x, h), strokeWidth = hairline)
+                }
+                drawLine(neo.textTertiary.copy(alpha = 0.45f), Offset(0f, h / 2f), Offset(w, h / 2f), strokeWidth = 1.5.dp.toPx())
+
+                val color = if (active) neo.accent else neo.textTertiary
+                val line = Path()
+                val fill = Path()
+                for (i in curve.indices) {
+                    val x = w * i / (curve.size - 1)
+                    val y = yOf(curve[i])
+                    if (i == 0) {
+                        line.moveTo(x, y)
+                        fill.moveTo(x, h / 2f)
+                        fill.lineTo(x, y)
+                    } else {
+                        line.lineTo(x, y)
+                        fill.lineTo(x, y)
                     }
-                },
-        ) {
-            val w = size.width
-            val h = size.height
-            fun yOf(db: Double): Float = (h / 2f - (db / rangeDb * (h / 2f)).toFloat()).coerceIn(0f, h)
+                }
+                fill.lineTo(w, h / 2f)
+                fill.close()
+                drawPath(fill, color.copy(alpha = 0.16f))
+                drawPath(line, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
-            val grid = neo.textTertiary.copy(alpha = 0.18f)
-            val hairline = 1.dp.toPx()
-            for (db in listOf(-rangeDb / 2.0, rangeDb / 2.0)) {
-                drawLine(grid, Offset(0f, yOf(db)), Offset(w, yOf(db)), strokeWidth = hairline)
-            }
-            for (f in listOf(100f, 1000f, 10000f)) {
-                val x = freqToFraction(f) * w
-                drawLine(grid, Offset(x, 0f), Offset(x, h), strokeWidth = hairline)
-            }
-            drawLine(neo.textTertiary.copy(alpha = 0.45f), Offset(0f, h / 2f), Offset(w, h / 2f), strokeWidth = 1.5.dp.toPx())
+                for ((i, b) in nodes.withIndex()) {
+                    val centre = Offset(freqToFraction(b.freqHz) * w, nodeY(b, h, rangeDb))
+                    val isSelected = i == selected
+                    val dot = if (b.enabled) color else neo.textTertiary
+                    if (isSelected) drawCircle(dot.copy(alpha = 0.25f), radius = 17.dp.toPx(), center = centre)
+                    drawCircle(dot, radius = (if (isSelected) 8.dp else 5.5.dp).toPx(), center = centre)
+                    drawCircle(neo.surface, radius = (if (isSelected) 3.dp else 2.dp).toPx(), center = centre)
 
-            val color = if (active) neo.accent else neo.textTertiary
-            val line = Path()
-            val fill = Path()
-            for (i in curve.indices) {
-                val x = w * i / (curve.size - 1)
-                val y = yOf(curve[i])
-                if (i == 0) {
-                    line.moveTo(x, y)
-                    fill.moveTo(x, h / 2f)
-                    fill.lineTo(x, y)
-                } else {
-                    line.lineTo(x, y)
-                    fill.lineTo(x, y)
+                    val number = numbers.getOrNull(i) ?: continue
+                    val gap = 10.dp.toPx()
+                    val above = centre.y - gap - number.size.height
+                    drawText(
+                        textLayoutResult = number,
+                        color = if (isSelected) neo.textPrimary else neo.textSecondary,
+                        topLeft = Offset(
+                            (centre.x - number.size.width / 2f).coerceIn(0f, max(0f, w - number.size.width)),
+                            if (above >= 0f) above else centre.y + gap,
+                        ),
+                    )
                 }
             }
-            fill.lineTo(w, h / 2f)
-            fill.close()
-            drawPath(fill, color.copy(alpha = 0.16f))
-            drawPath(line, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
-            for ((i, b) in nodes.withIndex()) {
-                val centre = Offset(freqToFraction(b.freqHz) * w, nodeY(b, h, rangeDb))
-                val isSelected = i == selected
-                val dot = if (b.enabled) color else neo.textTertiary
-                if (isSelected) drawCircle(dot.copy(alpha = 0.25f), radius = 17.dp.toPx(), center = centre)
-                drawCircle(dot, radius = (if (isSelected) 8.dp else 5.5.dp).toPx(), center = centre)
-                drawCircle(neo.surface, radius = (if (isSelected) 3.dp else 2.dp).toPx(), center = centre)
+            // Gain scale on the right, like the graphic equalizer's.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                val scale = neo.textTertiary.copy(alpha = 0.8f)
+                Text(text = "+${rangeDb.roundToInt()} dB", color = scale, style = NeoType.tiny)
+                Text(text = "0", color = scale, style = NeoType.tiny)
+                Text(text = "−${rangeDb.roundToInt()} dB", color = scale, style = NeoType.tiny)
+            }
+
+            val band = nodes.getOrNull(selected)
+            if (band != null) {
+                val gain = if (band.type.hasGain) " · ${formatGain(band.gainDb)}" else ""
+                Text(
+                    text = "${selected + 1} · ${band.type.label} · ${formatFreq(band.freqHz)}$gain · Q ${formatQ(band.q)}",
+                    color = if (active) neo.accent else neo.textSecondary,
+                    style = NeoType.tiny,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 10.dp, top = 6.dp),
+                )
             }
         }
     }
 }
 
-/** 100 Hz · 1 kHz · 10 kHz under the graph, placed on the same log axis. */
+/** Frequencies under the graph, placed on the same log axis as its grid lines. */
 @Composable
 private fun FrequencyAxis() {
     val neo = LocalNeoColors.current
@@ -420,7 +527,10 @@ private fun FrequencyAxis() {
             .padding(top = 4.dp),
     ) {
         val total = maxWidth
-        listOf(100f to "100", 1000f to "1k", 10000f to "10k").forEach { (freq, label) ->
+        listOf(
+            50f to "50", 100f to "100", 200f to "200", 500f to "500",
+            1000f to "1k", 2000f to "2k", 5000f to "5k", 10000f to "10k",
+        ).forEach { (freq, label) ->
             Text(
                 text = label,
                 color = neo.textTertiary,
@@ -468,6 +578,12 @@ private fun BandEditor(
                 )
             }
         }
+        Text(
+            text = typeHint(band.type),
+            color = neo.textSecondary,
+            style = NeoType.caption,
+            modifier = Modifier.padding(top = 8.dp),
+        )
 
         ParamRow(
             label = "Frequency",
@@ -495,8 +611,10 @@ private fun BandEditor(
             )
         }
 
+        val widthFilter = band.type == PeqType.PEAK || band.type == PeqType.NOTCH
         ParamRow(
-            label = "Q (width)",
+            label = if (widthFilter) "Width (Q)" else "Sharpness (Q)",
+            hint = if (widthFilter) "Higher is narrower" else "Higher is sharper",
             shown = formatQ(band.q),
             editText = String.format(java.util.Locale.US, "%.2f", band.q),
             fraction = qToFraction(band.q),
@@ -522,14 +640,24 @@ private fun BandEditor(
     }
 }
 
+/** One line on what each kind of filter does, shown under the type chips. */
+private fun typeHint(type: PeqType): String = when (type) {
+    PeqType.PEAK -> "Boosts or cuts a range around one frequency."
+    PeqType.LOW_SHELF -> "Boosts or cuts everything below the frequency."
+    PeqType.HIGH_SHELF -> "Boosts or cuts everything above the frequency."
+    PeqType.LOW_PASS -> "Removes the sound above the frequency."
+    PeqType.HIGH_PASS -> "Removes the sound below the frequency."
+    PeqType.NOTCH -> "Cuts out one narrow frequency."
+}
+
 private fun roundedFreq(hz: Float): Float =
     EqLimits.freq(if (hz >= 100f) hz.roundToInt().toFloat() else (hz * 10f).roundToInt() / 10f)
 
 private fun roundedQ(q: Float): Float = EqLimits.q((q * 100f).roundToInt() / 100f)
 
 /**
- * One adjustable value: name, a value you can tap to type an exact number, − / + for fine steps,
- * and a slider for broad moves. [onStep] gets −1 or +1.
+ * One adjustable value: name, a value you can tap to type an exact number, − / + for fine steps
+ * (hold to keep stepping), and a slider for broad moves. [onStep] gets −1 or +1.
  */
 @Composable
 private fun ParamRow(
@@ -541,6 +669,7 @@ private fun ParamRow(
     onStep: (Float) -> Unit,
     onTyped: (String) -> Unit,
     centered: Boolean = false,
+    hint: String? = null,
 ) {
     val neo = LocalNeoColors.current
     Row(
@@ -549,18 +678,79 @@ private fun ParamRow(
             .padding(top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, color = neo.textSecondary, style = NeoType.body, modifier = Modifier.weight(1f))
-        NeoChip(text = "−", selected = false, onClick = { onStep(-1f) })
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, color = neo.textSecondary, style = NeoType.body)
+            if (hint != null) Text(text = hint, color = neo.textTertiary, style = NeoType.tiny)
+        }
+        StepKey(symbol = "−", description = "Lower $label", onStep = { onStep(-1f) })
         Spacer(Modifier.width(6.dp))
         ValueField(shown = shown, editText = editText, onCommit = onTyped)
         Spacer(Modifier.width(6.dp))
-        NeoChip(text = "+", selected = false, onClick = { onStep(1f) })
+        StepKey(symbol = "+", description = "Raise $label", onStep = { onStep(1f) })
     }
     NeoSlider(
         value = fraction,
         onValueChange = onFraction,
         centered = centered,
     )
+}
+
+/**
+ * A round − / + key. A tap is one step; holding it keeps stepping, faster after a moment. The step
+ * happens when the finger lifts, so a scroll that starts on the key changes nothing.
+ */
+@Composable
+private fun StepKey(symbol: String, description: String, onStep: () -> Unit) {
+    val neo = LocalNeoColors.current
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+    val currentStep by rememberUpdatedState(onStep)  // each repeat starts from the newest value
+    var pressed by remember { mutableStateOf(false) }
+    var repeating by remember { mutableStateOf<Job?>(null) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(38.dp)
+            .background(if (pressed) neo.accent.copy(alpha = 0.16f) else neo.card, CircleShape)
+            .border(1.dp, neo.outline, CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                        repeating?.cancel()
+                        repeating = null
+                    },
+                    onTap = {
+                        haptic()
+                        currentStep()
+                    },
+                    onLongPress = {
+                        haptic()
+                        repeating = scope.launch {
+                            var steps = 0
+                            while (isActive) {
+                                currentStep()
+                                steps++
+                                delay(if (steps < 8) 120L else 50L)
+                            }
+                        }
+                    },
+                )
+            }
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+                onClick {
+                    currentStep()
+                    true
+                }
+            },
+    ) {
+        Text(text = symbol, color = neo.textPrimary, style = NeoType.heading)
+    }
 }
 
 /** A value shown in a small inset field; tap it and type an exact number (e.g. "2.5k", "-3.5"). */
